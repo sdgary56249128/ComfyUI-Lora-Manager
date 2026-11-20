@@ -478,12 +478,7 @@
             "cycleOnHover": "Beispielbilder bei Hover durchblättern",
             "cycleOnHoverHelp": "Beim Hovern über das Vorschaubild einer Karte werden die Beispielbilder durchgeblättert. Das Hovern über die Kopf- oder Fußzeile der Karte startet das Durchblättern nicht, sodass Aktions-Schaltflächen und Tooltips nutzbar bleiben. Das ausgewählte Vorschaubild selbst bleibt unverändert. Video-Vorschauen sind nicht betroffen.",
             "cycleInterval": "Wechselintervall",
-            "cycleIntervalHelp": "Zeit zwischen dem Wechsel der Beispielbilder beim Hovern über eine Karte.",
-            "cycleIntervalOptions": {
-                "fast": "Schnell (1,5 s)",
-                "normal": "Normal (2 s)",
-                "relaxed": "Gemächlich (3 s)"
-            }
+            "cycleIntervalHelp": "Zeit zwischen dem Wechsel der Beispielbilder beim Hovern über eine Karte."
         },
         "autoOrganizeExclusions": {
             "label": "Auto-Organisierungs-Ausnahmen",
@@ -766,6 +761,13 @@
         "priorityTags": {
             "title": "Prioritäts-Tags",
             "description": "Passen Sie die Tag-Prioritätsreihenfolge für jeden Modelltyp an (z. B. character, concept, style(toon|toon_style))",
+            "unsortedFallback": {
+                "label": "Modelle ohne passenden Prioritäts-Tag in einen Ordner verschieben",
+                "help": "Modelle, deren Tags zu keinem Prioritäts-Tag passen, werden in einem einzigen Ordner abgelegt statt in einem Ordner aus {first_tag}. Modelle ohne Tags sind nicht betroffen. Standardmäßig aus; vorhandene Ordner bleiben unverändert, bis ein Modell erneut organisiert wird.",
+                "folderLabel": "Ordnername",
+                "folderHelp": "Wird anstelle von {first_tag} verwendet, wenn kein Prioritäts-Tag passt. Mit der Standardvorlage {base_model}/{first_tag} ergibt sich {base_model}/<Ordnername>. Leer lassen, um das aktuelle Verhalten beizubehalten.",
+                "folderPlaceholder": "unsorted"
+            },
             "placeholder": "character, concept, style(toon|toon_style)",
             "helpLinkLabel": "Prioritäts-Tags-Hilfe öffnen",
             "modelTypes": {
@@ -1086,6 +1088,11 @@
             "checkUpdates": "Auswahl auf Updates prüfen",
             "moveAll": "Alle in Ordner verschieben",
             "autoOrganize": "Automatisch organisieren",
+            "applyFilenameTemplate": "Dateinamen-Vorlage auf Auswahl anwenden",
+            "filenameTemplateScope": {
+                "selected": "die Auswahl",
+                "folder": "diesen Ordner"
+            },
             "skipMetadataRefresh": "Metadaten-Aktualisierung für ausgewählte Modelle überspringen",
             "resumeMetadataRefresh": "Metadaten-Aktualisierung für ausgewählte Modelle fortsetzen",
             "setFavorite": "Als Favorit setzen",
@@ -1137,6 +1144,7 @@
             "copyRecipeSyntax": "Rezept-Syntax kopieren",
             "sendToWorkflowAppend": "An Workflow senden (Anhängen)",
             "sendToWorkflowReplace": "An Workflow senden (Ersetzen)",
+            "sendImageToWorkflow": "Bild an den Workflow senden",
             "openExamples": "Beispiele-Ordner öffnen",
             "downloadExamples": "Beispielbilder herunterladen",
             "downloadMissingExamples": "Fehlende herunterladen",
@@ -1404,6 +1412,9 @@
             "sendRecipe": {
                 "missingId": "Kann Rezept nicht senden: Fehlende Rezept-ID",
                 "failed": "Fehler beim Senden des Rezepts an Workflow"
+            },
+            "sendImage": {
+                "missingImage": "Bild kann nicht gesendet werden: Dieses Rezept hat kein Vorschaubild"
             },
             "viewLoras": {
                 "missingId": "Kann LoRAs nicht anzeigen: Fehlende Rezept-ID",
@@ -1707,6 +1718,11 @@
         "scanFolder": "Diesen Ordner scannen",
         "scanFolderResult": {
             "missing": "Dieser Ordner existiert nicht mehr auf dem Datenträger. Aktualisieren Sie die Seitenleiste und versuchen Sie es erneut."
+        },
+        "applyFilenameTemplate": "Dateinamen-Vorlage auf diesen Ordner anwenden",
+        "applyFilenameTemplateResult": {
+            "missing": "Dieser Ordner existiert nicht mehr auf dem Datenträger. Aktualisieren Sie die Seitenleiste und versuchen Sie es erneut.",
+            "unsupported": "Dateinamen-Vorlagen sind auf dieser Seite nicht verfügbar."
         }
     },
     "statistics": {
@@ -1821,6 +1837,54 @@
         }
     },
     "modals": {
+        "autoOrganizePreview": {
+            "title": "Vorschau der automatischen Organisation",
+            "scopeSelected": "Ausgewählte Modelle",
+            "scopeAll": "Alle Modelle",
+            "scope": "Umfang: {scope} · {count} Modelle",
+            "previewNotice": "Nur Vorschau. Es wurden keine Dateien verschoben und keine Ordner bereinigt.",
+            "emptyPreview": "Für diese Vorschau sind keine Modelle verfügbar.",
+            "alreadyOrganized": "Alle Modelle befinden sich bereits am richtigen Ort.",
+            "loadingTitle": "Vorschau wird berechnet...",
+            "loadingMessage": "Es werden keine Dateien geändert.",
+            "previewFailed": "Vorschau fehlgeschlagen",
+            "retry": "Wiederholen",
+            "statWillMove": "Zu verschieben",
+            "statSkipped": "Übersprungen",
+            "statIssues": "Probleme",
+            "issuesWarning": "Bei {count} Modell(en) wird ein Fehler erwartet; die übrigen Modelle werden trotzdem verarbeitet.",
+            "detailsLabel": "Vorschaudetails",
+            "movesTab": "Verschiebungen ({count})",
+            "skippedTab": "Übersprungen ({count})",
+            "issuesTab": "Probleme ({count})",
+            "searchPlaceholder": "Modell oder Pfad suchen...",
+            "from": "Von",
+            "to": "Nach",
+            "location": "Speicherort",
+            "organizingWith": "Organisiert mit:",
+            "flatStructureRule": "Flache Struktur (Bibliotheks-Stammverzeichnis)",
+            "emptyMoves": "Keine Modelle müssen verschoben werden.",
+            "emptySkipped": "Es werden keine Modelle übersprungen.",
+            "emptyIssues": "Keine Probleme zu prüfen.",
+            "emptySearch": "Keine Ergebnisse entsprechen Ihrer Suche.",
+            "replanNote": "Bei der Ausführung wird anhand des aktuellen Bibliothekszustands neu berechnet, daher können die tatsächlichen Ergebnisse von dieser Vorschau abweichen.",
+            "copyReport": "Bericht kopieren",
+            "refresh": "Vorschau aktualisieren",
+            "apply": "Organisieren ({count})",
+            "noMoves": "Keine Verschiebungen zum Anwenden",
+            "pageStatus": "{from}–{to} von {total}",
+            "reasons": {
+                "already_organized": "Bereits organisiert",
+                "no_file_path": "Kein Dateipfad",
+                "outside_roots": "Außerhalb der Bibliotheks-Stammverzeichnisse",
+                "missing_metadata": "Metadaten fehlen",
+                "path_too_long": "Zielpfad zu lang",
+                "target_exists": "Ziel existiert bereits",
+                "planned_collision": "Kollision geplanter Verschiebungen",
+                "move_failed": "Verschieben fehlgeschlagen",
+                "error": "Fehler"
+            }
+        },
         "exclude": {
             "confirm": "Ausschließen"
         },
@@ -1963,6 +2027,16 @@
         "filenameTemplateConfirm": {
             "titleApply": "Dateinamen-Vorlage auf Bibliothek anwenden?",
             "titleRevert": "Ursprüngliche Dateinamen wiederherstellen?",
+            "titleApplySelected": "Ausgewählte Dateien umbenennen?",
+            "titleApplyFolder": "Dateien in diesem Ordner umbenennen?",
+            "titleRevertSelected": "Ursprüngliche Dateinamen der Auswahl wiederherstellen?",
+            "titleRevertFolder": "Ursprüngliche Dateinamen in diesem Ordner wiederherstellen?",
+            "messageApplySelected": "Von {total} ausgewählten Dateien werden {success} nach der Dateinamen-Vorlage umbenannt. {skipped} stimmen bereits überein oder werden übersprungen; {failures} können nicht umbenannt werden. Der relative Pfad, den ComfyUI sieht, ändert sich; jedes Modell behält seinen ursprünglichen Dateinamen in den Metadaten.",
+            "messageApplyFolder": "Von {total} Dateien in diesem Ordner (einschließlich Unterordnern) werden {success} nach der Dateinamen-Vorlage umbenannt. {skipped} stimmen bereits überein oder werden übersprungen; {failures} können nicht umbenannt werden. Der relative Pfad, den ComfyUI sieht, ändert sich; jedes Modell behält seinen ursprünglichen Dateinamen in den Metadaten.",
+            "messageRevertSelected": "Es ist keine Dateinamen-Vorlage konfiguriert, daher werden stattdessen die gespeicherten ursprünglichen Dateinamen wiederhergestellt. Von {total} ausgewählten Dateien erhalten {success} ihren ursprünglichen Namen zurück; {skipped} haben keinen gespeicherten Originalnamen oder stimmen bereits überein; {failures} können nicht umbenannt werden.",
+            "messageRevertFolder": "Es ist keine Dateinamen-Vorlage konfiguriert, daher werden stattdessen die gespeicherten ursprünglichen Dateinamen wiederhergestellt. Von {total} Dateien in diesem Ordner (einschließlich Unterordnern) erhalten {success} ihren ursprünglichen Namen zurück; {skipped} haben keinen gespeicherten Originalnamen oder stimmen bereits überein; {failures} können nicht umbenannt werden.",
+            "renameCountButton": "{count} Dateien umbenennen",
+            "restoreCountButton": "{count} Dateinamen wiederherstellen",
             "revertButton": "Ursprüngliche Dateinamen wiederherstellen"
         },
         "sidecarMigrationConfirm": {
@@ -2163,7 +2237,35 @@
                 "aboutThisVersion": "Über diese Version",
                 "baseModelSearchPlaceholder": "Basismodell suchen...",
                 "baseModelSuggested": "Vorschlag",
-                "baseModelNoMatch": "Keine passenden Basismodelle"
+                "baseModelNoMatch": "Keine passenden Basismodelle",
+                "creator": "Ersteller",
+                "creatorAdd": "Ersteller hinzufügen",
+                "creatorEdit": "Ersteller bearbeiten",
+                "creatorSearchPlaceholder": "Ersteller suchen oder einen neuen Namen eingeben...",
+                "creatorLibraryHeader": "Ersteller in Ihrer Bibliothek",
+                "creatorMatchingHeader": "Passende Ersteller",
+                "creatorLibraryCount": "{count} in der Bibliothek",
+                "creatorCurrent": "Aktuell: {name}",
+                "creatorCreate": "„{name}“ erstellen",
+                "creatorCreateAnnounce": "Drücken Sie Enter, um {name} zu erstellen.",
+                "creatorNew": "Neuer Ersteller",
+                "creatorNoMatch": "Kein vorhandener Ersteller entspricht „{name}“",
+                "creatorEmptyLibrary": "Noch keine Ersteller in Ihrer Bibliothek. Geben Sie einen Namen ein, um den ersten hinzuzufügen.",
+                "creatorModelCount": "{count} Modelle",
+                "creatorModelCountOne": "{count} Modell",
+                "creatorMatchCount": "{count} Treffer",
+                "creatorMatchCountOne": "{count} Treffer",
+                "creatorShowing": "{shown} von {total} werden angezeigt — weiter tippen zum Eingrenzen",
+                "creatorRemove": "Ersteller entfernen",
+                "creatorManual": "Manuell",
+                "creatorManualHint": "Manuell hinzugefügt. Eine Metadaten-Aktualisierung überschreibt ihn nicht.",
+                "creatorSaved": "Ersteller aktualisiert",
+                "creatorRemoved": "Ersteller entfernt",
+                "creatorSaveFailed": "Ersteller konnte nicht aktualisiert werden. Versuchen Sie es erneut.",
+                "creatorLoadFailed": "Ersteller konnten nicht geladen werden. Sie können trotzdem einen neuen Namen eingeben.",
+                "creatorTooLong": "Der Erstellername ist zu lang (max. 64 Zeichen)",
+                "creatorLoading": "Ersteller werden geladen...",
+                "creatorKeyboardHint": "↑↓ navigieren · ↵ auswählen · esc abbrechen"
             },
             "notes": {
                 "saved": "Notizen erfolgreich gespeichert",
@@ -2211,6 +2313,7 @@
             "description": {
                 "noDescription": "Keine Modellbeschreibung verfügbar",
                 "failedToLoad": "Fehler beim Laden der Modellbeschreibung",
+                "offline": "Die Beschreibung wird zusammen mit der Modelldatei gespeichert, die sich auf einem Offline-Datenträger befindet. Verbinden Sie den Datenträger erneut, um sie zu lesen.",
                 "editTitle": "Modellbeschreibung bearbeiten",
                 "validation": {
                     "cannotBeEmpty": "Beschreibung darf nicht leer sein"
@@ -2243,6 +2346,10 @@
                 "noReLicense": "Gleiche Berechtigungen erforderlich",
                 "restrictionsLabel": "Lizenzbeschränkungen"
             },
+            "notices": {
+                "offline": "Der Datenträger mit diesem Modell ist offline. Es werden zwischengespeicherte Informationen angezeigt — Dateiaktionen und Bearbeitungen bleiben bis zur erneuten Verbindung nicht verfügbar.",
+                "partial": "Die Metadatendatei des Modells konnte nicht gelesen werden. Es werden zwischengespeicherte Informationen angezeigt — Beschreibung, Beispielbilder und der Avatar des Erstellers sind möglicherweise nicht verfügbar."
+            },
             "loading": {
                 "exampleImages": "Beispielbilder werden geladen...",
                 "description": "Modellbeschreibung wird geladen...",
@@ -2274,7 +2381,8 @@
                 "nsfwX": "Inhalte mit X-Einstufung",
                 "nsfwXxx": "Inhalte mit XXX-Einstufung",
                 "layoutGallery": "Galerieansicht",
-                "layoutList": "Listenansicht"
+                "layoutList": "Listenansicht",
+                "sendImage": "Bild an den Workflow senden"
             },
             "versions": {
                 "heading": "Modellversionen",
@@ -2554,6 +2662,12 @@
             "embeddingFailed": "Fehler beim Hinzufügen des Embeddings",
             "promptSent": "Prompt an Workflow gesendet",
             "promptFailed": "Fehler beim Senden des Prompts",
+            "imageSourceMissing": "Keine Bildquelle angegeben",
+            "noImageTargets": "Keine kompatiblen Bildziele im Workflow.\nKlicken Sie in ComfyUI mit der rechten Maustaste auf einen Load Image-Knoten → Mark as → Send Image Target",
+            "imageSent": "Bild an Workflow gesendet",
+            "imageSendFailed": "Bild konnte nicht an den Workflow gesendet werden: {message}",
+            "imageSending": "Bild wird an den Workflow gesendet...",
+            "imageDownloading": "Bild wird heruntergeladen und an den Workflow gesendet...",
             "nodeTypeExcluded": "Knotentyp \"{type}\" von den Sendezielen ausgeschlossen"
         },
         "nodeSelector": {
@@ -2561,8 +2675,10 @@
             "lora": "LoRA",
             "embedding": "Embedding",
             "prompt": "Prompt",
+            "image": "Bild",
             "replace": "Ersetzen",
             "append": "Anhängen",
+            "send": "Senden",
             "selectTargetNode": "Zielknoten auswählen",
             "sendToAll": "An alle senden",
             "excludeNodeType": "Diesen Knotentyp nie vorschlagen"
@@ -2585,12 +2701,20 @@
         "title": "Hilfe & Tutorials",
         "tabs": {
             "gettingStarted": "Erste Schritte",
-            "updateVlogs": "Update-Vlogs",
+            "updates": "Updates",
             "documentation": "Dokumentation",
             "shortcuts": "Tastenkürzel"
         },
         "gettingStarted": {
             "title": "Erste Schritte mit LoRA Manager",
+            "stepsTitle": "Erste Schritte",
+            "steps": {
+                "configure": "Konfigurieren Sie Ihre Modellordner und fügen Sie einen CivitAI API Key hinzu, wenn Sie Modelle herunterladen möchten.",
+                "find": "Finden Sie ein Modell, indem Sie Ordner durchsuchen oder nach Namen, Tags und Triggerwörtern suchen.",
+                "send": "Verwenden Sie „An ComfyUI senden“ oder kopieren Sie die LoRA-Syntax in einen kompatiblen LoRA Manager-Knoten.",
+                "refresh": "Verwenden Sie „Aktualisieren“, nachdem Sie Dateien außerhalb von LoRA Manager geändert haben; bauen Sie den Cache nur bei Inkonsistenzen neu auf."
+            },
+            "readGuide": "Erste-Schritte-Anleitung öffnen",
             "replayTutorial": "Tutorial erneut abspielen"
         },
         "shortcuts": {
@@ -2615,7 +2739,6 @@
                 "closeModal": "Dialog / Panel schließen",
                 "openShortcuts": "Dieses Tastenkürzel-Panel öffnen",
                 "refresh": "Modellliste aktualisieren",
-                "fetchMetadata": "Metadaten von CivitAI abrufen (nur Modellseiten)",
                 "downloadModel": "Ein Modell herunterladen (nur Modellseiten)",
                 "toggleBulkMode": "Massenmodus umschalten",
                 "selectAll": "Alle sichtbaren Modelle auswählen",
@@ -2637,17 +2760,26 @@
             "title": "Neueste Updates",
             "watchOnYouTube": "Auf YouTube ansehen",
             "playlistTitle": "LoRA Manager-Update-Playlist",
-            "playlistDescription": "Sehen Sie alle Update-Videos mit den neuesten Funktionen und Verbesserungen."
+            "playlistDescription": "Sehen Sie alle Update-Videos mit den neuesten Funktionen und Verbesserungen.",
+            "releaseNotes": "Versionshinweise auf GitHub lesen"
         },
         "documentation": {
             "title": "Dokumentation",
-            "general": "Allgemein",
+            "startSupport": "Erste Schritte & Support",
+            "workingWithAssets": "Mit Assets arbeiten",
+            "integrationConfiguration": "Integration & Konfiguration",
+            "gettingStarted": "Erste Schritte",
+            "faq": "FAQ",
             "troubleshooting": "Fehlerbehebung",
-            "modelManagement": "Modellverwaltung",
+            "modelLibrary": "Modellbibliothek",
+            "downloadsOrganization": "Modelle herunterladen und organisieren",
             "recipes": "Rezepte",
-            "settings": "Einstellungen & Konfiguration",
-            "extensions": "Erweiterungen",
-            "newBadge": "NEU"
+            "workflowLibrary": "Workflow-Bibliothek",
+            "comfyuiIntegration": "ComfyUI-Integration",
+            "configuration": "Konfiguration",
+            "loraSyntax": "LoRA-Syntax und doppelte Dateinamen",
+            "browserExtension": "LM Civitai-Erweiterung",
+            "browseAll": "Alle Dokumentation durchsuchen"
         },
         "newContentBadge": "NEU"
     },
@@ -2777,6 +2909,8 @@
             "autoOrganizeProgressUnavailable": "Automatische Organisation abgeschlossen: {success} verschoben, {failures} fehlgeschlagen von insgesamt {total} Modellen; der Live-Fortschritt war nicht verfügbar",
             "autoOrganizeFailed": "Automatische Organisation fehlgeschlagen: {error}",
             "filenameTemplateSuccess": "Dateinamen-Vorlage erfolgreich für {count} {type} angewendet",
+            "filenameTemplateScopedSuccess": "{count} Dateien umbenannt",
+            "filenameTemplateNothingToRename": "Keine Dateien umzubenennen: Die betroffenen Dateien stimmen bereits überein oder haben keinen gespeicherten Originalnamen",
             "filenameTemplatePartialSuccess": "Dateinamen-Vorlage angewendet: {success} umbenannt, {failures} von {total} Modellen fehlgeschlagen",
             "filenameTemplateFailed": "Anwendung der Dateinamen-Vorlage fehlgeschlagen: {error}",
             "noModelsSelected": "Keine Modelle ausgewählt"

@@ -478,12 +478,7 @@
             "cycleOnHover": "호버 시 예시 이미지 전환",
             "cycleOnHoverHelp": "카드의 미리보기 이미지에 마우스를 올리면 예시 이미지가 차례로 전환됩니다. 카드의 헤더나 푸터에 마우스를 올려도 전환이 시작되지 않으므로 작업 버튼과 툴팁을 그대로 사용할 수 있습니다. 선택한 미리보기 이미지 자체는 바뀌지 않습니다. 비디오 미리보기는 영향을 받지 않습니다.",
             "cycleInterval": "전환 간격",
-            "cycleIntervalHelp": "카드에 마우스를 올려 둔 동안 예시 이미지가 전환되는 간격입니다.",
-            "cycleIntervalOptions": {
-                "fast": "빠름 (1.5초)",
-                "normal": "보통 (2초)",
-                "relaxed": "느긋함 (3초)"
-            }
+            "cycleIntervalHelp": "카드에 마우스를 올려 둔 동안 예시 이미지가 전환되는 간격입니다."
         },
         "autoOrganizeExclusions": {
             "label": "자동 정리 제외 항목",
@@ -766,6 +761,13 @@
         "priorityTags": {
             "title": "우선순위 태그",
             "description": "모델 유형별 태그 우선순위를 사용자 지정합니다(예: character, concept, style(toon|toon_style)).",
+            "unsortedFallback": {
+                "label": "우선순위 태그와 일치하지 않는 모델을 한 폴더에 모으기",
+                "help": "우선순위 태그와 일치하지 않는 모델은 {first_tag}에서 폴더를 만드는 대신 한 폴더에 저장됩니다. 태그가 없는 모델은 영향을 받지 않습니다. 기본값은 꺼짐이며, 모델을 다시 정리하기 전까지 기존 폴더는 변경되지 않습니다.",
+                "folderLabel": "폴더 이름",
+                "folderHelp": "우선순위 태그와 일치하지 않을 때 {first_tag} 대신 사용됩니다. 기본 템플릿 {base_model}/{first_tag}에서는 결과가 {base_model}/<폴더 이름>이 됩니다. 비워 두면 현재 동작을 유지합니다.",
+                "folderPlaceholder": "unsorted"
+            },
             "placeholder": "character, concept, style(toon|toon_style)",
             "helpLinkLabel": "우선순위 태그 도움말 열기",
             "modelTypes": {
@@ -1086,6 +1088,11 @@
             "checkUpdates": "선택 항목 업데이트 확인",
             "moveAll": "모두 폴더로 이동",
             "autoOrganize": "자동 정리 선택",
+            "applyFilenameTemplate": "선택한 모델에 파일명 템플릿 적용",
+            "filenameTemplateScope": {
+                "selected": "선택한 모델",
+                "folder": "이 폴더"
+            },
             "skipMetadataRefresh": "선택한 모델의 메타데이터 새로고침 건너뛰기",
             "resumeMetadataRefresh": "선택한 모델의 메타데이터 새로고침 재개",
             "setFavorite": "즐겨찾기로 설정",
@@ -1137,6 +1144,7 @@
             "copyRecipeSyntax": "레시피 문법 복사",
             "sendToWorkflowAppend": "워크플로로 전송 (추가)",
             "sendToWorkflowReplace": "워크플로로 전송 (교체)",
+            "sendImageToWorkflow": "이미지를 워크플로로 보내기",
             "openExamples": "예시 폴더 열기",
             "downloadExamples": "예시 이미지 다운로드",
             "downloadMissingExamples": "누락된 것만 다운로드",
@@ -1404,6 +1412,9 @@
             "sendRecipe": {
                 "missingId": "레시피를 전송할 수 없습니다: 레시피 ID 누락",
                 "failed": "레시피를 워크플로로 전송하는데 실패했습니다"
+            },
+            "sendImage": {
+                "missingImage": "이미지를 보낼 수 없습니다: 이 레시피에는 미리보기 이미지가 없습니다"
             },
             "viewLoras": {
                 "missingId": "LoRA를 볼 수 없습니다: 레시피 ID 누락",
@@ -1707,6 +1718,11 @@
         "scanFolder": "이 폴더 스캔",
         "scanFolderResult": {
             "missing": "이 폴더는 디스크에 더 이상 존재하지 않습니다. 사이드바를 새로 고친 후 다시 시도하세요."
+        },
+        "applyFilenameTemplate": "이 폴더에 파일명 템플릿 적용",
+        "applyFilenameTemplateResult": {
+            "missing": "이 폴더는 디스크에 더 이상 존재하지 않습니다. 사이드바를 새로 고친 후 다시 시도하세요.",
+            "unsupported": "이 페이지에서는 파일명 템플릿을 사용할 수 없습니다."
         }
     },
     "statistics": {
@@ -1821,6 +1837,54 @@
         }
     },
     "modals": {
+        "autoOrganizePreview": {
+            "title": "자동 정리 미리보기",
+            "scopeSelected": "선택한 모델",
+            "scopeAll": "모든 모델",
+            "scope": "범위: {scope} · 모델 {count}개",
+            "previewNotice": "미리보기 전용입니다. 파일이 이동되지 않았고 빈 폴더도 정리되지 않았습니다.",
+            "emptyPreview": "이 미리보기에 사용할 수 있는 모델이 없습니다.",
+            "alreadyOrganized": "모든 모델이 이미 올바른 위치에 있습니다.",
+            "loadingTitle": "미리보기를 계산하는 중...",
+            "loadingMessage": "변경되는 파일은 없습니다.",
+            "previewFailed": "미리보기 실패",
+            "retry": "다시 시도",
+            "statWillMove": "이동 예정",
+            "statSkipped": "건너뜀",
+            "statIssues": "문제",
+            "issuesWarning": "모델 {count}개는 실패할 것으로 예상되며, 나머지 모델은 계속 처리됩니다.",
+            "detailsLabel": "미리보기 상세 정보",
+            "movesTab": "이동 ({count})",
+            "skippedTab": "건너뜀 ({count})",
+            "issuesTab": "문제 ({count})",
+            "searchPlaceholder": "모델 또는 경로 검색...",
+            "from": "원본",
+            "to": "대상",
+            "location": "위치",
+            "organizingWith": "정리 기준:",
+            "flatStructureRule": "플랫 구조 (라이브러리 루트)",
+            "emptyMoves": "이동할 모델이 없습니다.",
+            "emptySkipped": "건너뛸 모델이 없습니다.",
+            "emptyIssues": "확인할 문제가 없습니다.",
+            "emptySearch": "검색과 일치하는 결과가 없습니다.",
+            "replanNote": "실행 시 최신 라이브러리 상태를 기준으로 다시 계산되므로 실제 결과는 이 미리보기와 다를 수 있습니다.",
+            "copyReport": "보고서 복사",
+            "refresh": "미리보기 새로고침",
+            "apply": "정리 ({count})",
+            "noMoves": "적용할 이동 없음",
+            "pageStatus": "전체 {total}개 중 {from}–{to}번째",
+            "reasons": {
+                "already_organized": "이미 정리됨",
+                "no_file_path": "파일 경로 없음",
+                "outside_roots": "라이브러리 루트 밖",
+                "missing_metadata": "메타데이터 없음",
+                "path_too_long": "대상 경로가 너무 김",
+                "target_exists": "대상이 이미 존재",
+                "planned_collision": "이동 계획 충돌",
+                "move_failed": "이동 실패",
+                "error": "오류"
+            }
+        },
         "exclude": {
             "confirm": "제외"
         },
@@ -1963,6 +2027,16 @@
         "filenameTemplateConfirm": {
             "titleApply": "라이브러리에 파일명 템플릿을 적용하시겠습니까?",
             "titleRevert": "원본 파일명을 복원하시겠습니까?",
+            "titleApplySelected": "선택한 파일의 이름을 변경하시겠습니까?",
+            "titleApplyFolder": "이 폴더의 파일 이름을 변경하시겠습니까?",
+            "titleRevertSelected": "선택한 파일의 원본 파일명을 복원하시겠습니까?",
+            "titleRevertFolder": "이 폴더에 있는 파일의 원본 파일명을 복원하시겠습니까?",
+            "messageApplySelected": "선택한 파일 {total}개 중 {success}개의 이름을 파일명 템플릿에 따라 변경합니다. {skipped}개는 이미 일치하거나 건너뜁니다. {failures}개는 이름을 변경할 수 없습니다. ComfyUI가 인식하는 상대 경로가 바뀌며, 원본 파일명은 각 모델의 메타데이터에 보관됩니다.",
+            "messageApplyFolder": "이 폴더(하위 폴더 포함)의 파일 {total}개 중 {success}개의 이름을 파일명 템플릿에 따라 변경합니다. {skipped}개는 이미 일치하거나 건너뜁니다. {failures}개는 이름을 변경할 수 없습니다. ComfyUI가 인식하는 상대 경로가 바뀌며, 원본 파일명은 각 모델의 메타데이터에 보관됩니다.",
+            "messageRevertSelected": "파일명 템플릿이 설정되어 있지 않아 대신 기록된 원본 파일명을 복원합니다. 선택한 파일 {total}개 중 {success}개가 원래 이름으로 돌아갑니다. {skipped}개는 기록이 없거나 이미 일치합니다. {failures}개는 이름을 변경할 수 없습니다.",
+            "messageRevertFolder": "파일명 템플릿이 설정되어 있지 않아 대신 기록된 원본 파일명을 복원합니다. 이 폴더(하위 폴더 포함)의 파일 {total}개 중 {success}개가 원래 이름으로 돌아갑니다. {skipped}개는 기록이 없거나 이미 일치합니다. {failures}개는 이름을 변경할 수 없습니다.",
+            "renameCountButton": "파일 {count}개 이름 변경",
+            "restoreCountButton": "파일명 {count}개 복원",
             "revertButton": "원본 파일명 복원"
         },
         "sidecarMigrationConfirm": {
@@ -2163,7 +2237,35 @@
                 "aboutThisVersion": "이 버전에 대해",
                 "baseModelSearchPlaceholder": "베이스 모델 검색...",
                 "baseModelSuggested": "추천",
-                "baseModelNoMatch": "일치하는 베이스 모델 없음"
+                "baseModelNoMatch": "일치하는 베이스 모델 없음",
+                "creator": "제작자",
+                "creatorAdd": "제작자 추가",
+                "creatorEdit": "제작자 편집",
+                "creatorSearchPlaceholder": "제작자를 검색하거나 새 이름 입력...",
+                "creatorLibraryHeader": "라이브러리의 제작자",
+                "creatorMatchingHeader": "일치하는 제작자",
+                "creatorLibraryCount": "라이브러리에 {count}개",
+                "creatorCurrent": "현재: {name}",
+                "creatorCreate": "'{name}' 만들기",
+                "creatorCreateAnnounce": "Enter 키를 눌러 '{name}' 제작자를 만드세요.",
+                "creatorNew": "새 제작자",
+                "creatorNoMatch": "'{name}'에 해당하는 기존 제작자가 없습니다",
+                "creatorEmptyLibrary": "라이브러리에 아직 제작자가 없습니다. 이름을 입력하여 첫 제작자를 추가하세요.",
+                "creatorModelCount": "모델 {count}개",
+                "creatorModelCountOne": "모델 {count}개",
+                "creatorMatchCount": "{count}개 일치",
+                "creatorMatchCountOne": "{count}개 일치",
+                "creatorShowing": "{shown}/{total}개 표시 —— 계속 입력하여 범위를 좁히기",
+                "creatorRemove": "제작자 제거",
+                "creatorManual": "수동",
+                "creatorManualHint": "수동으로 추가됨. 메타데이터 새로 고침으로 덮어쓰지 않습니다.",
+                "creatorSaved": "제작자 업데이트됨",
+                "creatorRemoved": "제작자 제거됨",
+                "creatorSaveFailed": "제작자를 업데이트할 수 없습니다. 다시 시도하세요.",
+                "creatorLoadFailed": "제작자를 불러오지 못했습니다. 새 이름을 직접 입력할 수 있습니다.",
+                "creatorTooLong": "제작자 이름이 너무 깁니다(최대 64자)",
+                "creatorLoading": "제작자 불러오는 중...",
+                "creatorKeyboardHint": "↑↓ 이동 · ↵ 선택 · esc 취소"
             },
             "notes": {
                 "saved": "메모가 성공적으로 저장됨",
@@ -2211,6 +2313,7 @@
             "description": {
                 "noDescription": "사용 가능한 모델 설명이 없습니다",
                 "failedToLoad": "모델 설명 로딩 실패",
+                "offline": "설명은 모델 파일과 함께 저장되어 있으며, 해당 파일은 오프라인 디스크에 있습니다. 디스크를 다시 연결하여 읽어 주세요.",
                 "editTitle": "모델 설명 편집",
                 "validation": {
                     "cannotBeEmpty": "설명은 비어있을 수 없습니다"
@@ -2243,6 +2346,10 @@
                 "noReLicense": "동일한 권한 필요",
                 "restrictionsLabel": "라이선스 제한"
             },
+            "notices": {
+                "offline": "이 모델이 있는 디스크가 오프라인입니다. 캐시된 정보를 표시하고 있습니다——다시 연결할 때까지 파일 작업과 편집을 사용할 수 없습니다.",
+                "partial": "모델 메타데이터 파일을 읽을 수 없습니다. 캐시된 정보를 표시하고 있습니다——설명, 예시 이미지, 제작자 아바타를 사용하지 못할 수 있습니다."
+            },
             "loading": {
                 "exampleImages": "예시 이미지 로딩 중...",
                 "description": "모델 설명 로딩 중...",
@@ -2274,7 +2381,8 @@
                 "nsfwX": "X등급 콘텐츠",
                 "nsfwXxx": "XXX등급 콘텐츠",
                 "layoutGallery": "갤러리 보기",
-                "layoutList": "목록 보기"
+                "layoutList": "목록 보기",
+                "sendImage": "이미지를 워크플로로 보내기"
             },
             "versions": {
                 "heading": "모델 버전",
@@ -2554,6 +2662,12 @@
             "embeddingFailed": "Embedding 추가 실패",
             "promptSent": "프롬프트를 워크플로에 보냈습니다",
             "promptFailed": "프롬프트 보내기 실패",
+            "imageSourceMissing": "이미지 소스가 제공되지 않았습니다",
+            "noImageTargets": "워크플로에 호환되는 이미지 대상이 없습니다.\nComfyUI에서 Load Image 노드를 마우스 오른쪽 버튼으로 클릭 → Mark as → Send Image Target",
+            "imageSent": "이미지를 워크플로로 보냈습니다",
+            "imageSendFailed": "이미지를 워크플로로 보내지 못했습니다: {message}",
+            "imageSending": "이미지를 워크플로로 보내는 중...",
+            "imageDownloading": "이미지를 다운로드하여 워크플로로 보내는 중...",
             "nodeTypeExcluded": "노드 유형 \"{type}\"을(를) 전송 대상에서 제외했습니다"
         },
         "nodeSelector": {
@@ -2561,8 +2675,10 @@
             "lora": "LoRA",
             "embedding": "Embedding",
             "prompt": "프롬프트",
+            "image": "이미지",
             "replace": "교체",
             "append": "추가",
+            "send": "보내기",
             "selectTargetNode": "대상 노드 선택",
             "sendToAll": "모두에게 전송",
             "excludeNodeType": "이 노드 유형을 다시 제안하지 않음"
@@ -2585,12 +2701,20 @@
         "title": "도움말 & 튜토리얼",
         "tabs": {
             "gettingStarted": "시작하기",
-            "updateVlogs": "업데이트 영상",
+            "updates": "업데이트",
             "documentation": "문서",
             "shortcuts": "단축키"
         },
         "gettingStarted": {
             "title": "LoRA Manager 시작하기",
+            "stepsTitle": "첫 단계",
+            "steps": {
+                "configure": "모델 폴더를 구성하고 모델을 다운로드할 계획이라면 CivitAI API 키를 추가하세요.",
+                "find": "폴더를 탐색하거나 이름, 태그, 트리거 단어로 검색하여 모델을 찾으세요.",
+                "send": "ComfyUI로 전송을 사용하거나 LoRA 구문을 호환되는 LoRA Manager 노드에 복사하세요.",
+                "refresh": "LoRA Manager 외부에서 파일을 변경한 후 새로고침을 사용하세요. 캐시가 일치하지 않을 때만 캐시를 다시 빌드하세요."
+            },
+            "readGuide": "시작하기 가이드 열기",
             "replayTutorial": "튜토리얼 다시 보기"
         },
         "shortcuts": {
@@ -2615,7 +2739,6 @@
                 "closeModal": "모달 / 패널 닫기",
                 "openShortcuts": "이 단축키 패널 열기",
                 "refresh": "모델 목록 새로고침",
-                "fetchMetadata": "CivitAI에서 메타데이터 가져오기 (모델 페이지만)",
                 "downloadModel": "모델 다운로드 (모델 페이지만)",
                 "toggleBulkMode": "일괄 모드 전환",
                 "selectAll": "표시된 모든 모델 선택",
@@ -2637,17 +2760,26 @@
             "title": "최신 업데이트",
             "watchOnYouTube": "YouTube에서 보기",
             "playlistTitle": "LoRA Manager 업데이트 재생목록",
-            "playlistDescription": "최신 기능과 개선사항을 보여주는 모든 업데이트 비디오를 시청하세요."
+            "playlistDescription": "최신 기능과 개선사항을 보여주는 모든 업데이트 비디오를 시청하세요.",
+            "releaseNotes": "GitHub에서 릴리스 노트 읽기"
         },
         "documentation": {
             "title": "문서",
-            "general": "일반",
+            "startSupport": "시작 및 지원",
+            "workingWithAssets": "에셋 작업",
+            "integrationConfiguration": "통합 및 구성",
+            "gettingStarted": "시작하기",
+            "faq": "자주 묻는 질문",
             "troubleshooting": "문제 해결",
-            "modelManagement": "모델 관리",
+            "modelLibrary": "모델 라이브러리",
+            "downloadsOrganization": "모델 다운로드 및 정리",
             "recipes": "레시피",
-            "settings": "설정 & 구성",
-            "extensions": "확장",
-            "newBadge": "신규"
+            "workflowLibrary": "워크플로 라이브러리",
+            "comfyuiIntegration": "ComfyUI 통합",
+            "configuration": "구성",
+            "loraSyntax": "LoRA 구문 및 중복 파일 이름",
+            "browserExtension": "LM Civitai 확장",
+            "browseAll": "모든 문서 찾아보기"
         },
         "newContentBadge": "신규"
     },
@@ -2777,6 +2909,8 @@
             "autoOrganizeProgressUnavailable": "자동 정리 완료: 전체 {total}개 중 {success}개 이동, {failures}개 실패. 실시간 진행률을 사용할 수 없었습니다",
             "autoOrganizeFailed": "자동 정리 실패: {error}",
             "filenameTemplateSuccess": "{count}개의 {type}에 파일명 템플릿이 성공적으로 적용되었습니다",
+            "filenameTemplateScopedSuccess": "파일 {count}개의 이름을 변경했습니다",
+            "filenameTemplateNothingToRename": "이름을 변경할 파일이 없습니다: 범위 내 파일이 이미 일치하거나 복원할 원본 파일명 기록이 없습니다",
             "filenameTemplatePartialSuccess": "파일명 템플릿 적용 완료: 전체 {total}개 중 {success}개 이름 변경, {failures}개 실패",
             "filenameTemplateFailed": "파일명 템플릿 적용 실패: {error}",
             "noModelsSelected": "선택된 모델이 없습니다"

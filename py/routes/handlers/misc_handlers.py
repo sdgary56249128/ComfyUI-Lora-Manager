@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import io
+import ipaddress
 import json
 import logging
 import time
@@ -23,8 +25,8 @@ import tempfile
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from urllib.parse import quote
-from typing import Any, Awaitable, Callable, Dict, Mapping, Protocol, Sequence
+from urllib.parse import parse_qs, quote, unquote, urlparse
+from typing import Any, Awaitable, Callable, Dict, Mapping, Optional, Protocol, Sequence
 
 from aiohttp import web
 
@@ -2435,6 +2437,10 @@ class ServiceRegistryAdapter:
 
 
 class ModelLibraryHandler:
+    #: Model categories whose cached ``civitai.creator.username`` values feed
+    #: the creator suggestions endpoint. Workflows are intentionally excluded.
+    _CREATOR_MODEL_TYPES = ("lora", "checkpoint", "embedding", "other")
+
     def __init__(
         self,
         service_registry: ServiceRegistryAdapter,
@@ -2444,6 +2450,13 @@ class ModelLibraryHandler:
     ) -> None:
         self._service_registry = service_registry
         self._metadata_provider_factory = metadata_provider_factory
+        # Creator suggestions are derived from scanner caches. The snapshot is
+        # keyed by each scanner's monotonic cache_version, so scans, saves,
+        # moves and deletes invalidate it without extra hooks.
+        self._creator_index_cache: list[dict[str, Any]] | None = None
+        self._creator_index_key: tuple[Any, ...] | None = None
+        # Cache of lazily-read sidecar avatars, keyed by lowercased username.
+        self._creator_image_cache: dict[str, Optional[str]] = {}
 
     @staticmethod
     def _normalize_model_type(model_type: str | None) -> str | None:
@@ -2486,6 +2499,226 @@ class ModelLibraryHandler:
 
     async def _get_download_history_service(self):
         return await self._service_registry.get_downloaded_version_history_service()
+    @staticmethod
+    def _build_creator_index(
+        entries_by_type: Mapping[str, Sequence[Mapping[str, Any]]],
+    ) -> list[dict[str, Any]]:
+        """Aggregate creator usernames from cached model entries.
+
+        Duplicate spellings are folded case-insensitively. The canonical
+        spelling is the variant used by the most entries (first seen wins on a
+        tie), matching how the library is displayed elsewhere.
+        """
+        totals: dict[str, int] = {}
+        spellings: dict[str, dict[str, int]] = {}
+        images: dict[str, str] = {}
+        sample_paths: dict[str, str] = {}
+
+        for entries in entries_by_type.values():
+            for item in entries:
+                if not isinstance(item, Mapping) or item.get("exclude"):
+                    continue
+                civitai = item.get("civitai")
+                if not isinstance(civitai, Mapping):
+                    continue
+                creator = civitai.get("creator")
+                if not isinstance(creator, Mapping):
+                    continue
+                username = creator.get("username")
+                if not isinstance(username, str):
+                    continue
+                username = username.strip()
+                if not username:
+                    continue
+                key = username.lower()
+                totals[key] = totals.get(key, 0) + 1
+                variants = spellings.setdefault(key, {})
+                variants[username] = variants.get(username, 0) + 1
+                image = creator.get("image")
+                if isinstance(image, str) and image and key not in images:
+                    images[key] = image
+                file_path = item.get("file_path")
+                if isinstance(file_path, str) and file_path and key not in sample_paths:
+                    sample_paths[key] = file_path
+
+        creators: list[dict[str, Any]] = []
+        for key, count in totals.items():
+            variants = spellings.get(key) or {}
+            canonical = max(variants.items(), key=lambda item: item[1])[0] if variants else key
+            entry: dict[str, Any] = {"username": canonical, "model_count": count}
+            if key in images:
+                entry["image"] = images[key]
+            if key in sample_paths:
+                # Private field: used to lazily read an avatar from a sidecar
+                # when the persisted cache predates image storage.
+                entry["_file_path"] = sample_paths[key]
+            creators.append(entry)
+        return creators
+
+    @staticmethod
+    def _read_creator_image(file_path: str) -> Optional[str]:
+        """Best-effort read of a creator avatar from one model sidecar."""
+
+        try:
+            metadata_path = get_metadata_path(file_path)
+            if not os.path.isfile(metadata_path):
+                return None
+            with open(metadata_path, "r", encoding="utf-8") as handle:
+                metadata = json.load(handle)
+            if not isinstance(metadata, dict):
+                return None
+            civitai = metadata.get("civitai")
+            creator = civitai.get("creator") if isinstance(civitai, dict) else None
+            image = creator.get("image") if isinstance(creator, dict) else None
+            return image.strip() if isinstance(image, str) and image.strip() else None
+        except Exception as exc:  # pragma: no cover - offline sidecar / bad JSON
+            logger.debug("Unable to read creator image from %s: %s", file_path, exc)
+            return None
+
+    def _enrich_creator_images(self, creators: Sequence[dict[str, Any]]) -> None:
+        """Fill missing avatars from a representative sidecar per creator.
+
+        New cache entries carry ``civitai_creator_image``. Libraries persisted
+        before that column existed do not, so the few creators actually returned
+        by a query fall back to reading one sidecar each (memoized in memory).
+        """
+
+        for creator in creators:
+            if creator.get("image"):
+                continue
+            key = str(creator.get("username", "")).lower()
+            if key in self._creator_image_cache:
+                image = self._creator_image_cache[key]
+            else:
+                file_path = creator.get("_file_path")
+                image = self._read_creator_image(file_path) if isinstance(file_path, str) else None
+                self._creator_image_cache[key] = image
+            if image:
+                creator["image"] = image
+
+    @staticmethod
+    def _rank_creators(
+        creators: Sequence[Mapping[str, Any]], query: str
+    ) -> list[dict[str, Any]]:
+        """Filter and rank creators for a query.
+
+        Without a query the list is ordered by model count. With a query the
+        order is exact match, prefix match, substring match, then model count
+        and name; this matches the picker's documented ranking.
+        """
+        normalized_query = query.strip().lower()
+        items = [dict(creator) for creator in creators]
+
+        if not normalized_query:
+            items.sort(
+                key=lambda creator: (
+                    -int(creator.get("model_count", 0)),
+                    str(creator.get("username", "")).lower(),
+                )
+            )
+            return items
+
+        def rank(creator: Mapping[str, Any]) -> tuple[int, int, str]:
+            name = str(creator.get("username", "")).lower()
+            if name == normalized_query:
+                group = 0
+            elif name.startswith(normalized_query):
+                group = 1
+            else:
+                group = 2
+            return (group, -int(creator.get("model_count", 0)), name)
+
+        filtered = [
+            creator
+            for creator in items
+            if normalized_query in str(creator.get("username", "")).lower()
+        ]
+        filtered.sort(key=rank)
+        return filtered
+
+    async def _get_creator_index(self) -> list[dict[str, Any]]:
+        entries_by_type: dict[str, Sequence[Mapping[str, Any]]] = {}
+        version_parts: list[tuple[str, int, int]] = []
+
+        for model_type in self._CREATOR_MODEL_TYPES:
+            _, scanner = await self._get_scanner_for_type(model_type)
+            if scanner is None:
+                continue
+            try:
+                cache = await scanner.get_cached_data()
+            except Exception as exc:  # pragma: no cover - defensive logging
+                logger.debug("Unable to read %s cache for creators: %s", model_type, exc)
+                continue
+            raw_data = getattr(cache, "raw_data", []) or []
+            entries_by_type[model_type] = raw_data
+            version_parts.append(
+                (
+                    model_type,
+                    int(getattr(scanner, "cache_version", 0) or 0),
+                    len(raw_data),
+                )
+            )
+
+        key = tuple(version_parts)
+        if self._creator_index_key == key and self._creator_index_cache is not None:
+            return self._creator_index_cache
+
+        index = self._build_creator_index(entries_by_type)
+        self._creator_index_key = key
+        self._creator_index_cache = index
+        self._creator_image_cache.clear()
+        return index
+
+    async def get_creators(self, request: web.Request) -> web.Response:
+        """Return library creators for the model-detail creator picker.
+
+        Query parameters:
+            query: case-insensitive substring filter (optional)
+            limit: page size, default 8, capped at 50
+
+        The response is ``{"success": true, "creators": [...], "total": N}``
+        where each creator is ``{"username": str, "model_count": int}``.
+        """
+        try:
+            query = request.query.get("query", "")
+            if not isinstance(query, str):
+                query = ""
+            raw_limit = request.query.get("limit", "8")
+            try:
+                limit = int(raw_limit)
+            except (TypeError, ValueError):
+                limit = 8
+            limit = max(1, min(limit, 50))
+
+            index = await self._get_creator_index()
+            ranked = self._rank_creators(index, query)
+            page = ranked[:limit]
+            self._enrich_creator_images(page)
+            public_creators = [
+                {
+                    key: value
+                    for key, value in creator.items()
+                    if not key.startswith("_")
+                }
+                for creator in page
+            ]
+            return web.json_response(
+                {
+                    "success": True,
+                    "creators": public_creators,
+                    "total": len(ranked),
+                    # Unfiltered library size, used by the chip's "N in
+                    # library" label while a query is active.
+                    "library_total": len(index),
+                }
+            )
+        except Exception as exc:
+            logger.error("Error retrieving creators: %s", exc, exc_info=True)
+            return web.json_response(
+                {"success": False, "error": str(exc)},
+                status=500,
+            )
+
 
     @staticmethod
     def _with_downloaded_flag(versions: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -4153,6 +4386,32 @@ class WildcardsHandler:
 
 
 class NodeRegistryHandler:
+    _IMAGE_SEND_MAX_BYTES = 64 * 1024 * 1024
+    _IMAGE_SEND_TIMEOUT_SECONDS = 30.0
+    # Example-image URLs come from the model metadata, and the gallery can show
+    # entries from any host LM imports (CivitAI, Hugging Face, ModelScope, ...).
+    # The client supplies the URL, so only obviously internal destinations are
+    # refused; everything else is downloaded and validated as an image.
+    _IMAGE_SEND_BLOCKED_HOST_SUFFIXES = (
+        "localhost",
+        "localdomain",
+        "local",
+        "internal",
+        "home.arpa",
+    )
+    _IMAGE_FORMAT_EXTENSIONS = {
+        "JPEG": ".jpg",
+        "MPO": ".jpg",
+        "PNG": ".png",
+        "WEBP": ".webp",
+        "GIF": ".gif",
+        "BMP": ".bmp",
+        "TIFF": ".tif",
+    }
+    _IMAGE_WIDGET_EXTENSIONS = frozenset(
+        {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
+    )
+
     def __init__(
         self,
         node_registry: NodeRegistry,
@@ -4589,6 +4848,433 @@ class NodeRegistryHandler:
             logger.error("Failed to update node widget (GET): %s", exc, exc_info=True)
             return web.json_response({"success": False, "error": str(exc)}, status=500)
 
+    @staticmethod
+    def _is_within_root(root: str, path: str) -> bool:
+        """Return True when *path* resolves inside *root*."""
+        try:
+            root_normalized = os.path.normcase(os.path.realpath(root))
+            path_normalized = os.path.normcase(os.path.realpath(path))
+            return os.path.commonpath([root_normalized, path_normalized]) == root_normalized
+        except (OSError, ValueError):
+            return False
+
+    @staticmethod
+    def _input_directory() -> str:
+        import folder_paths  # Imported lazily so standalone mode stays importable.
+
+        return os.path.realpath(folder_paths.get_input_directory())
+
+    def _resolve_allowed_local_path(self, path: str) -> str:
+        """Resolve a local image path only when it is inside a trusted root."""
+        candidate = os.path.abspath(os.path.expanduser(path))
+
+        try:
+            input_dir = self._input_directory()
+        except Exception:
+            input_dir = ""
+        if input_dir and self._is_within_root(input_dir, candidate):
+            return os.path.realpath(candidate)
+
+        try:
+            if config.is_preview_path_allowed(candidate):
+                return os.path.realpath(candidate)
+        except Exception:
+            pass
+
+        try:
+            example_root = get_settings_manager().get("example_images_path")
+        except Exception:
+            example_root = ""
+        if (
+            isinstance(example_root, str)
+            and example_root.strip()
+            and self._is_within_root(example_root, candidate)
+        ):
+            return os.path.realpath(candidate)
+
+        raise ValueError("Image path is not inside an allowed folder")
+
+    def _resolve_example_static_path(self, relative_path: str) -> str:
+        """Map ``/example_images_static/<relative>`` to its on-disk file."""
+        try:
+            example_root = get_settings_manager().get("example_images_path")
+        except Exception:
+            example_root = ""
+        if not isinstance(example_root, str) or not example_root.strip():
+            raise ValueError("Example images path is not configured")
+
+        root = os.path.realpath(os.path.expanduser(example_root))
+        candidate = os.path.realpath(
+            os.path.join(root, relative_path.lstrip("/\\"))
+        )
+        if not self._is_within_root(root, candidate):
+            raise ValueError("Invalid example image path")
+        if not os.path.isfile(candidate):
+            raise ValueError("Example image file not found")
+        return candidate
+
+    @staticmethod
+    def _resolve_preview_path(preview_path: str) -> str:
+        """Validate and resolve an ``/api/lm/previews?path=...`` target."""
+        try:
+            allowed = config.is_preview_path_allowed(preview_path)
+        except Exception:
+            allowed = False
+        if not allowed:
+            raise ValueError("Preview image path is not allowed")
+        resolved = os.path.realpath(os.path.expanduser(preview_path))
+        if not os.path.isfile(resolved):
+            raise ValueError("Preview image file not found")
+        return resolved
+
+    def _try_resolve_local_url(self, url: str) -> Optional[str]:
+        """Resolve LoRA Manager's own image URLs without an HTTP round trip."""
+        parsed = urlparse(url)
+        path = unquote(parsed.path or "")
+
+        marker = "/example_images_static/"
+        if marker in path:
+            relative_path = path.split(marker, 1)[1]
+            return self._resolve_example_static_path(relative_path)
+
+        if "/api/lm/previews" in path:
+            preview_paths = parse_qs(parsed.query).get("path") or []
+            if not preview_paths:
+                raise ValueError("Preview URL is missing its path parameter")
+            return self._resolve_preview_path(preview_paths[0])
+
+        return None
+
+    @staticmethod
+    def _read_local_image(path: str) -> bytes:
+        if not os.path.isfile(path):
+            raise ValueError("Image file not found")
+        try:
+            if os.path.getsize(path) > NodeRegistryHandler._IMAGE_SEND_MAX_BYTES:
+                raise ValueError("Image is too large")
+            with open(path, "rb") as handle:
+                return handle.read()
+        except OSError as exc:
+            raise ValueError("Unable to read the image file") from exc
+
+    @classmethod
+    def _is_blocked_remote_host(cls, hostname: str) -> bool:
+        """Return True for local, private, or otherwise non-public hosts.
+
+        This keeps the client-supplied source URL from turning the endpoint
+        into a fetcher for the host's own network. It is not a complete SSRF
+        defense: host names are not resolved here, so a public name that
+        resolves to a private address still passes.
+        """
+        host = (hostname or "").strip().strip("[]").lower().rstrip(".")
+        if not host:
+            return True
+        if any(
+            host == suffix or host.endswith("." + suffix)
+            for suffix in cls._IMAGE_SEND_BLOCKED_HOST_SUFFIXES
+        ):
+            return True
+
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        if address.version == 6 and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        return not address.is_global
+
+    async def _download_remote_image(self, url: str) -> bytes:
+        hostname = urlparse(url).hostname or ""
+        if not hostname:
+            raise ValueError("Image URL is missing a host")
+        if self._is_blocked_remote_host(hostname):
+            raise ValueError(
+                "Image URLs on local or private network addresses cannot be "
+                "sent to the workflow"
+            )
+
+        downloader = await get_downloader()
+        try:
+            success, content, _headers = await asyncio.wait_for(
+                downloader.download_to_memory(
+                    url,
+                    use_auth=False,
+                    return_headers=True,
+                ),
+                timeout=self._IMAGE_SEND_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError as exc:
+            raise ValueError("Timed out downloading the image") from exc
+
+        if not success or not isinstance(content, (bytes, bytearray)):
+            raise ValueError(str(content) or "Failed to download the image")
+        data = bytes(content)
+        if len(data) > self._IMAGE_SEND_MAX_BYTES:
+            raise ValueError("Image is too large")
+        return data
+
+    async def _resolve_image_source(
+        self, source: Any
+    ) -> tuple[bytes, str, Optional[str]]:
+        """Return ``(bytes, original_name, trusted_local_path)``."""
+        if isinstance(source, str):
+            source = {"url": source}
+        if not isinstance(source, dict):
+            raise ValueError("Missing image source")
+
+        path = source.get("path")
+        if isinstance(path, str) and path.strip():
+            resolved = await asyncio.to_thread(
+                self._resolve_allowed_local_path, path.strip()
+            )
+            data = await asyncio.to_thread(self._read_local_image, resolved)
+            return data, os.path.basename(resolved), resolved
+
+        url = source.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise ValueError("Missing image source URL or path")
+        url = url.strip()
+
+        local_path = self._try_resolve_local_url(url)
+        if local_path:
+            data = await asyncio.to_thread(self._read_local_image, local_path)
+            return data, os.path.basename(local_path), local_path
+
+        parsed = urlparse(url)
+        if parsed.scheme in ("http", "https"):
+            data = await self._download_remote_image(url)
+            name = os.path.basename(unquote(parsed.path)) or "image"
+            return data, name, None
+
+        raise ValueError("Unsupported image source")
+
+    def _detect_image_extension(self, data: bytes) -> str:
+        """Validate the bytes with Pillow and return the canonical extension."""
+        from PIL import Image
+
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                image_format = (image.format or "").upper()
+                image.verify()
+        except Exception as exc:
+            raise ValueError("The selected file is not a supported image") from exc
+
+        extension = self._IMAGE_FORMAT_EXTENSIONS.get(image_format)
+        if not extension:
+            raise ValueError(f"Unsupported image format: {image_format or 'unknown'}")
+        return extension
+
+    @staticmethod
+    def _sanitize_image_stem(name: str) -> str:
+        stem = os.path.splitext(os.path.basename(name or "image"))[0]
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._-")
+        return stem[:60] or "image"
+
+    def _save_image_to_input(
+        self,
+        data: bytes,
+        source_name: str,
+        extension: str,
+        source_path: Optional[str] = None,
+    ) -> str:
+        """Persist an image into ComfyUI's input folder and return its widget value."""
+        input_dir = self._input_directory()
+        os.makedirs(input_dir, exist_ok=True)
+
+        # A file already in the input root is directly usable, and keeping its
+        # original name avoids surprising duplicates.
+        if source_path:
+            try:
+                if os.path.dirname(os.path.realpath(source_path)) == os.path.realpath(
+                    input_dir
+                ):
+                    source_extension = os.path.splitext(source_path)[1].lower()
+                    if source_extension in self._IMAGE_WIDGET_EXTENSIONS:
+                        return os.path.basename(source_path)
+            except OSError:
+                pass
+
+        digest = hashlib.sha256(data).hexdigest()[:32]
+        stem = self._sanitize_image_stem(source_name)
+        base = f"lm_{digest}_{stem}"
+        filename = f"{base}{extension}"
+        destination = os.path.join(input_dir, filename)
+        counter = 1
+        while os.path.exists(destination):
+            if os.path.isfile(destination) and os.path.getsize(destination) == len(data):
+                return filename
+            filename = f"{base}_{counter}{extension}"
+            destination = os.path.join(input_dir, filename)
+            counter += 1
+
+        fd, temp_path = tempfile.mkstemp(
+            prefix=".lm-image-", suffix=".tmp", dir=input_dir
+        )
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+            os.replace(temp_path, destination)
+        except Exception:
+            with contextlib.suppress(OSError):
+                os.unlink(temp_path)
+            raise
+
+        return filename
+
+    @staticmethod
+    def _normalize_image_targets(
+        node_ids: Any,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        targets: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
+        if not isinstance(node_ids, list):
+            return targets, errors
+
+        for entry in node_ids:
+            node_identifier = entry
+            graph_identifier = None
+            if isinstance(entry, dict):
+                node_identifier = entry.get("node_id")
+                graph_identifier = entry.get("graph_id")
+
+            if node_identifier is None:
+                errors.append(
+                    {
+                        "node_id": node_identifier,
+                        "graph_id": graph_identifier,
+                        "success": False,
+                        "error": "Missing node_id parameter",
+                    }
+                )
+                continue
+
+            try:
+                parsed_node_id = int(node_identifier)
+            except (TypeError, ValueError):
+                parsed_node_id = node_identifier
+
+            target: dict[str, Any] = {"id": parsed_node_id}
+            if graph_identifier is not None:
+                target["graph_id"] = str(graph_identifier)
+            targets.append(target)
+
+        return targets, errors
+
+    async def send_image_to_workflow(self, request: web.Request) -> web.Response:
+        """Materialize an image and set it on one or more ComfyUI image nodes."""
+        if self._standalone_mode:
+            return web.json_response(
+                {
+                    "success": False,
+                    "error": "Standalone Mode Active",
+                    "message": "Cannot interact with ComfyUI in standalone mode.",
+                },
+                status=503,
+            )
+
+        try:
+            data = await request.json()
+        except Exception:
+            return web.json_response(
+                {"success": False, "error": "Invalid JSON body"}, status=400
+            )
+
+        if not isinstance(data, dict):
+            return web.json_response(
+                {"success": False, "error": "Request body must be an object"},
+                status=400,
+            )
+
+        node_ids = data.get("node_ids")
+        if not isinstance(node_ids, list) or not node_ids:
+            return web.json_response(
+                {"success": False, "error": "node_ids must be a non-empty list"},
+                status=400,
+            )
+
+        targets, target_errors = self._normalize_image_targets(node_ids)
+        if not targets:
+            return web.json_response(
+                {
+                    "success": False,
+                    "error": "No valid target nodes",
+                    "results": target_errors,
+                },
+                status=400,
+            )
+
+        try:
+            image_bytes, source_name, source_path = await self._resolve_image_source(
+                data.get("source")
+            )
+            extension = await asyncio.to_thread(
+                self._detect_image_extension, image_bytes
+            )
+            value = await asyncio.to_thread(
+                self._save_image_to_input,
+                image_bytes,
+                source_name,
+                extension,
+                source_path,
+            )
+
+            results = list(target_errors)
+            for target in targets:
+                payload: dict[str, Any] = {
+                    "id": target["id"],
+                    "action": "set_image",
+                    "value": value,
+                }
+                if "graph_id" in target:
+                    payload["graph_id"] = target["graph_id"]
+
+                try:
+                    self._prompt_server.instance.send_sync(
+                        "lm_widget_update", payload
+                    )
+                    results.append(
+                        {
+                            "node_id": target["id"],
+                            "graph_id": target.get("graph_id"),
+                            "success": True,
+                        }
+                    )
+                except Exception as exc:  # pragma: no cover - defensive logging
+                    logger.error(
+                        "Error sending image to node %s (graph %s): %s",
+                        target["id"],
+                        target.get("graph_id"),
+                        exc,
+                    )
+                    results.append(
+                        {
+                            "node_id": target["id"],
+                            "graph_id": target.get("graph_id"),
+                            "success": False,
+                            "error": str(exc),
+                        }
+                    )
+
+            return web.json_response(
+                {
+                    "success": True,
+                    "value": value,
+                    "name": source_name,
+                    "results": results,
+                }
+            )
+        except ValueError as exc:
+            return web.json_response(
+                {"success": False, "error": str(exc)}, status=400
+            )
+        except Exception as exc:  # pragma: no cover - defensive logging
+            logger.error(
+                "Failed to send image to workflow: %s", exc, exc_info=True
+            )
+            return web.json_response(
+                {"success": False, "error": str(exc)}, status=500
+            )
+
 
 class SidecarMigrationHandler:
     """Migrate sidecar metadata and previews between storage layouts."""
@@ -4726,6 +5412,7 @@ class MiscHandlerSet:
             "register_nodes": self.node_registry.register_nodes,
             "update_node_widget": self.node_registry.update_node_widget,
             "get_update_node_widget": self.node_registry.get_update_node_widget,
+            "send_image_to_workflow": self.node_registry.send_image_to_workflow,
             "get_registry": self.node_registry.get_registry,
             "check_model_exists": self.model_library.check_model_exists,
             "check_models_exist": self.model_library.check_models_exist,
@@ -4733,6 +5420,7 @@ class MiscHandlerSet:
             "set_model_version_download_status": self.model_library.set_model_version_download_status,
             "delete_model_version": self.model_library.delete_model_version,
             "get_civitai_user_models": self.model_library.get_civitai_user_models,
+            "get_creators": self.model_library.get_creators,
             "download_metadata_archive": self.metadata_archive.download_metadata_archive,
             "remove_metadata_archive": self.metadata_archive.remove_metadata_archive,
             "get_metadata_archive_status": self.metadata_archive.get_metadata_archive_status,

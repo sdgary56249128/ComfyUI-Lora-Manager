@@ -7,6 +7,8 @@ import { translate } from '../../../utils/i18nHelpers.js';
 import { NSFW_LEVELS, getMatureBlurThreshold } from '../../../utils/constants.js';
 import { generateMetadataPanel } from './MetadataPanel.js';
 import { getDisplayUrl, getShowcaseUrl } from '../../../utils/civitaiUtils.js';
+import { findLocalFile } from './exampleMediaResolver.js';
+import { escapeAttribute } from '../utils.js';
 
 /**
  * Generate video wrapper HTML. The wrapper fills its container (the gallery's
@@ -103,33 +105,6 @@ export function generateImageWrapper(media, shouldBlur, nsfwText, metadataPanel,
 }
 
 /**
- * Find the matching local file for an image
- * @param {Object} img - Image metadata
- * @param {number} index - Image index
- * @param {Array} exampleFiles - Array of local files
- * @returns {Object|null} Matching local file or null
- */
-export function findLocalFile(img, index, exampleFiles) {
-    if (!exampleFiles || exampleFiles.length === 0) return null;
-
-    let localFile = null;
-
-    if (typeof img.id === 'string' && img.id) {
-        // This is a custom image, find by custom_<id>
-        const customPrefix = `custom_${img.id}`;
-        localFile = exampleFiles.find(file => file.name.startsWith(customPrefix));
-    } else {
-        // This is a regular image from civitai, find by index
-        localFile = exampleFiles.find(file => {
-            const match = file.name.match(/image_(\d+)\./);
-            return match && parseInt(match[1]) === index;
-        });
-    }
-
-    return localFile;
-}
-
-/**
  * Render a single showcase media item (image or video) with its metadata
  * panel and media controls. Shared by the gallery's main viewer and the
  * vertical list layout.
@@ -211,9 +186,23 @@ export function renderShowcaseMediaItem(img, index, exampleFiles, { heightPercen
 
     const hasGenMeta = img.hasMeta || (img.meta && (img.meta.prompt || img.meta.seed || img.meta.resources));
 
+    // Local files win over remote URLs; remote entries still work because the
+    // backend downloads allow-listed CivitAI hosts into ComfyUI's input dir.
+    const sendImageSource = localUrl || img.url || remoteUrl;
+    const canSendImage = !isVideo
+        && Boolean(sendImageSource)
+        && !state?.global?.settings?.standalone_mode;
+
     // Create the media control buttons HTML
     const mediaControlsHtml = `
         <div class="media-controls">
+            ${canSendImage ? `
+            <button class="media-control-btn send-image-btn"
+                    title="${translate('modals.model.showcase.sendImage', {}, 'Send image to workflow')}"
+                    data-source-url="${escapeAttribute(sendImageSource)}">
+                <i class="fas fa-paper-plane"></i>
+            </button>
+            ` : ''}
             <button class="media-control-btn set-preview-btn" title="Set as preview">
                 <i class="fas fa-image"></i>
             </button>

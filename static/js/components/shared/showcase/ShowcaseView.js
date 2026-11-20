@@ -23,7 +23,8 @@ import {
     initMediaControlHandlers,
     positionAllMediaControls
 } from './MediaUtils.js';
-import { renderShowcaseMediaItem, findLocalFile } from './MediaRenderers.js';
+import { renderShowcaseMediaItem } from './MediaRenderers.js';
+import { findLocalFile } from './exampleMediaResolver.js';
 import { renderVerticalList, initVerticalList } from './VerticalListView.js';
 import { getShowcaseUrl, getDisplayUrl, getGalleryThumbnailUrl } from '../../../utils/civitaiUtils.js';
 import { openMediaViewer, isMediaViewerOpen } from '../MediaViewer.js';
@@ -472,7 +473,10 @@ function buildViewerItems() {
             originalRemoteUrl.endsWith('.mp4') || originalRemoteUrl.endsWith('.webm');
         return {
             url: localFile?.path || getShowcaseUrl(originalRemoteUrl, isVideo ? 'video' : 'image'),
-            type: isVideo ? 'video' : 'image'
+            type: isVideo ? 'video' : 'image',
+            source: localFile?.path
+                ? { url: localFile.path }
+                : (originalRemoteUrl ? { url: originalRemoteUrl } : null),
         };
     });
 }

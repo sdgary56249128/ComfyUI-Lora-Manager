@@ -478,12 +478,7 @@
             "cycleOnHover": "Cambiar imágenes de ejemplo al pasar el ratón",
             "cycleOnHoverHelp": "Al pasar el ratón sobre la imagen de vista previa de una tarjeta, sus imágenes de ejemplo se muestran una tras otra. Pasar el ratón sobre el encabezado o el pie de la tarjeta no inicia el ciclo, por lo que los botones de acción y los tooltips siguen utilizables. La imagen de vista previa seleccionada no cambia. Las vistas previas de video no se ven afectadas.",
             "cycleInterval": "Intervalo de cambio",
-            "cycleIntervalHelp": "Tiempo entre cada cambio de imagen de ejemplo mientras se pasa el ratón sobre una tarjeta.",
-            "cycleIntervalOptions": {
-                "fast": "Rápido (1,5 s)",
-                "normal": "Normal (2 s)",
-                "relaxed": "Pausado (3 s)"
-            }
+            "cycleIntervalHelp": "Tiempo entre cada cambio de imagen de ejemplo mientras se pasa el ratón sobre una tarjeta."
         },
         "autoOrganizeExclusions": {
             "label": "Exclusiones de auto-organización",
@@ -766,6 +761,13 @@
         "priorityTags": {
             "title": "Etiquetas prioritarias",
             "description": "Personaliza el orden de prioridad de etiquetas para cada tipo de modelo (p. ej., character, concept, style(toon|toon_style))",
+            "unsortedFallback": {
+                "label": "Agrupar en una sola carpeta los modelos sin etiqueta prioritaria",
+                "help": "Los modelos cuyas etiquetas no coinciden con ninguna etiqueta prioritaria se guardan en una sola carpeta en lugar de una carpeta creada a partir de {first_tag}. Los modelos sin etiquetas no se ven afectados. Desactivado por defecto; las carpetas existentes no cambian hasta que se vuelva a organizar un modelo.",
+                "folderLabel": "Nombre de la carpeta",
+                "folderHelp": "Se usa en lugar de {first_tag} cuando no coincide ninguna etiqueta prioritaria. Con la plantilla predeterminada {base_model}/{first_tag}, el resultado es {base_model}/<nombre de la carpeta>. Déjalo vacío para mantener el comportamiento actual.",
+                "folderPlaceholder": "unsorted"
+            },
             "placeholder": "character, concept, style(toon|toon_style)",
             "helpLinkLabel": "Abrir ayuda de etiquetas prioritarias",
             "modelTypes": {
@@ -1086,6 +1088,11 @@
             "checkUpdates": "Comprobar actualizaciones para la selección",
             "moveAll": "Mover todos a carpeta",
             "autoOrganize": "Auto-organizar seleccionados",
+            "applyFilenameTemplate": "Aplicar la plantilla de nombres de archivo a la selección",
+            "filenameTemplateScope": {
+                "selected": "la selección",
+                "folder": "esta carpeta"
+            },
             "skipMetadataRefresh": "Omitir actualización de metadatos para seleccionados",
             "resumeMetadataRefresh": "Reanudar actualización de metadatos para seleccionados",
             "setFavorite": "Marcar como favorito",
@@ -1137,6 +1144,7 @@
             "copyRecipeSyntax": "Copiar sintaxis de receta",
             "sendToWorkflowAppend": "Enviar al workflow (Añadir)",
             "sendToWorkflowReplace": "Enviar al workflow (Reemplazar)",
+            "sendImageToWorkflow": "Enviar imagen al flujo de trabajo",
             "openExamples": "Abrir carpeta de ejemplos",
             "downloadExamples": "Descargar imágenes de ejemplo",
             "downloadMissingExamples": "Descargar faltantes",
@@ -1404,6 +1412,9 @@
             "sendRecipe": {
                 "missingId": "No se puede enviar la receta: Falta ID de receta",
                 "failed": "Error al enviar receta al workflow"
+            },
+            "sendImage": {
+                "missingImage": "No se puede enviar la imagen: esta receta no tiene imagen de vista previa"
             },
             "viewLoras": {
                 "missingId": "No se pueden ver LoRAs: Falta ID de receta",
@@ -1707,6 +1718,11 @@
         "scanFolder": "Escanear esta carpeta",
         "scanFolderResult": {
             "missing": "Esta carpeta ya no existe en el disco. Actualiza la barra lateral e inténtalo de nuevo."
+        },
+        "applyFilenameTemplate": "Aplicar la plantilla de nombres de archivo a esta carpeta",
+        "applyFilenameTemplateResult": {
+            "missing": "Esta carpeta ya no existe en el disco. Actualiza la barra lateral e inténtalo de nuevo.",
+            "unsupported": "Las plantillas de nombres de archivo no están disponibles en esta página."
         }
     },
     "statistics": {
@@ -1821,6 +1837,54 @@
         }
     },
     "modals": {
+        "autoOrganizePreview": {
+            "title": "Vista previa de la auto-organización",
+            "scopeSelected": "Modelos seleccionados",
+            "scopeAll": "Todos los modelos",
+            "scope": "Alcance: {scope} · {count} modelos",
+            "previewNotice": "Solo vista previa. No se ha movido ningún archivo ni se ha limpiado ningún directorio.",
+            "emptyPreview": "No hay modelos disponibles para esta vista previa.",
+            "alreadyOrganized": "Todos los modelos ya están en la ubicación correcta.",
+            "loadingTitle": "Calculando la vista previa...",
+            "loadingMessage": "No se está modificando ningún archivo.",
+            "previewFailed": "Error en la vista previa",
+            "retry": "Reintentar",
+            "statWillMove": "Por mover",
+            "statSkipped": "Omitidos",
+            "statIssues": "Problemas",
+            "issuesWarning": "Se espera que {count} modelo(s) fallen; el resto de los modelos se procesarán igualmente.",
+            "detailsLabel": "Detalles de la vista previa",
+            "movesTab": "Movimientos ({count})",
+            "skippedTab": "Omitidos ({count})",
+            "issuesTab": "Problemas ({count})",
+            "searchPlaceholder": "Buscar modelo o ruta...",
+            "from": "De",
+            "to": "A",
+            "location": "Ubicación",
+            "organizingWith": "Organizando con:",
+            "flatStructureRule": "Estructura plana (raíz de la biblioteca)",
+            "emptyMoves": "No hay modelos que mover.",
+            "emptySkipped": "No se omitirá ningún modelo.",
+            "emptyIssues": "No hay problemas que revisar.",
+            "emptySearch": "Ningún resultado coincide con tu búsqueda.",
+            "replanNote": "La ejecución se vuelve a calcular a partir del estado más reciente de la biblioteca, por lo que los resultados reales pueden diferir de esta vista previa.",
+            "copyReport": "Copiar informe",
+            "refresh": "Actualizar vista previa",
+            "apply": "Organizar ({count})",
+            "noMoves": "No hay movimientos que aplicar",
+            "pageStatus": "{from}–{to} de {total}",
+            "reasons": {
+                "already_organized": "Ya organizado",
+                "no_file_path": "Sin ruta de archivo",
+                "outside_roots": "Fuera de las raíces de la biblioteca",
+                "missing_metadata": "Faltan metadatos",
+                "path_too_long": "Ruta de destino demasiado larga",
+                "target_exists": "El destino ya existe",
+                "planned_collision": "Colisión de movimientos previstos",
+                "move_failed": "Error al mover",
+                "error": "Error"
+            }
+        },
         "exclude": {
             "confirm": "Excluir"
         },
@@ -1963,6 +2027,16 @@
         "filenameTemplateConfirm": {
             "titleApply": "¿Aplicar la plantilla de nombres de archivo a la biblioteca?",
             "titleRevert": "¿Restaurar los nombres de archivo originales?",
+            "titleApplySelected": "¿Renombrar los archivos seleccionados?",
+            "titleApplyFolder": "¿Renombrar los archivos de esta carpeta?",
+            "titleRevertSelected": "¿Restaurar los nombres de archivo originales de la selección?",
+            "titleRevertFolder": "¿Restaurar los nombres de archivo originales en esta carpeta?",
+            "messageApplySelected": "De los {total} archivos seleccionados, {success} se renombrarán según la plantilla de nombres de archivo. {skipped} ya coinciden o se omiten; {failures} no se pueden renombrar. Esto cambia la ruta relativa que ve ComfyUI; cada modelo conserva su nombre de archivo original en los metadatos.",
+            "messageApplyFolder": "De los {total} archivos de esta carpeta (y sus subcarpetas), {success} se renombrarán según la plantilla de nombres de archivo. {skipped} ya coinciden o se omiten; {failures} no se pueden renombrar. Esto cambia la ruta relativa que ve ComfyUI; cada modelo conserva su nombre de archivo original en los metadatos.",
+            "messageRevertSelected": "No hay una plantilla de nombres de archivo configurada, así que se restaurarán los nombres originales registrados. De los {total} archivos seleccionados, {success} recuperarán su nombre original; {skipped} no tienen original registrado o ya coinciden; {failures} no se pueden renombrar.",
+            "messageRevertFolder": "No hay una plantilla de nombres de archivo configurada, así que se restaurarán los nombres originales registrados. De los {total} archivos de esta carpeta (y sus subcarpetas), {success} recuperarán su nombre original; {skipped} no tienen original registrado o ya coinciden; {failures} no se pueden renombrar.",
+            "renameCountButton": "Renombrar {count} archivos",
+            "restoreCountButton": "Restaurar {count} nombres de archivo",
             "revertButton": "Restaurar nombres de archivo originales"
         },
         "sidecarMigrationConfirm": {
@@ -2163,7 +2237,35 @@
                 "aboutThisVersion": "Acerca de esta versión",
                 "baseModelSearchPlaceholder": "Buscar modelo base...",
                 "baseModelSuggested": "Sugerido",
-                "baseModelNoMatch": "No hay modelos base que coincidan"
+                "baseModelNoMatch": "No hay modelos base que coincidan",
+                "creator": "Creador",
+                "creatorAdd": "Añadir creador",
+                "creatorEdit": "Editar creador",
+                "creatorSearchPlaceholder": "Buscar creadores o escribir un nombre nuevo...",
+                "creatorLibraryHeader": "Creadores de tu biblioteca",
+                "creatorMatchingHeader": "Creadores coincidentes",
+                "creatorLibraryCount": "{count} en la biblioteca",
+                "creatorCurrent": "Actual: {name}",
+                "creatorCreate": "Crear «{name}»",
+                "creatorCreateAnnounce": "Pulsa Intro para crear {name}.",
+                "creatorNew": "Nuevo creador",
+                "creatorNoMatch": "Ningún creador existente coincide con «{name}»",
+                "creatorEmptyLibrary": "Aún no hay creadores en tu biblioteca. Escribe un nombre para añadir el primero.",
+                "creatorModelCount": "{count} modelos",
+                "creatorModelCountOne": "{count} modelo",
+                "creatorMatchCount": "{count} coincidencias",
+                "creatorMatchCountOne": "{count} coincidencia",
+                "creatorShowing": "Mostrando {shown} de {total} — sigue escribiendo para filtrar",
+                "creatorRemove": "Eliminar creador",
+                "creatorManual": "Manual",
+                "creatorManualHint": "Añadido manualmente. La actualización de metadatos no lo sobrescribirá.",
+                "creatorSaved": "Creador actualizado",
+                "creatorRemoved": "Creador eliminado",
+                "creatorSaveFailed": "No se pudo actualizar el creador. Inténtalo de nuevo.",
+                "creatorLoadFailed": "No se pudieron cargar los creadores. Aún puedes escribir un nombre nuevo.",
+                "creatorTooLong": "El nombre del creador es demasiado largo (máx. 64 caracteres)",
+                "creatorLoading": "Cargando creadores...",
+                "creatorKeyboardHint": "↑↓ navegar · ↵ seleccionar · esc cancelar"
             },
             "notes": {
                 "saved": "Notas guardadas exitosamente",
@@ -2211,6 +2313,7 @@
             "description": {
                 "noDescription": "No hay descripción del modelo disponible",
                 "failedToLoad": "Error al cargar la descripción del modelo",
+                "offline": "La descripción se guarda junto con el archivo de modelo, que está en un disco sin conexión. Vuelve a conectar el disco para leerla.",
                 "editTitle": "Editar descripción del modelo",
                 "validation": {
                     "cannotBeEmpty": "La descripción no puede estar vacía"
@@ -2243,6 +2346,10 @@
                 "noReLicense": "Se requieren mismos permisos",
                 "restrictionsLabel": "Restricciones de licencia"
             },
+            "notices": {
+                "offline": "El disco que contiene este modelo está sin conexión. Se muestra información en caché — las acciones de archivo y las ediciones no estarán disponibles hasta que se vuelva a conectar.",
+                "partial": "No se pudo leer el archivo de metadatos del modelo. Se muestra información en caché — es posible que la descripción, las imágenes de ejemplo y el avatar del creador no estén disponibles."
+            },
             "loading": {
                 "exampleImages": "Cargando imágenes de ejemplo...",
                 "description": "Cargando descripción del modelo...",
@@ -2274,7 +2381,8 @@
                 "nsfwX": "Contenido clasificación X",
                 "nsfwXxx": "Contenido clasificación XXX",
                 "layoutGallery": "Vista de galería",
-                "layoutList": "Vista de lista"
+                "layoutList": "Vista de lista",
+                "sendImage": "Enviar imagen al flujo de trabajo"
             },
             "versions": {
                 "heading": "Versiones del modelo",
@@ -2554,6 +2662,12 @@
             "embeddingFailed": "Error al añadir el embedding",
             "promptSent": "Prompt enviado al workflow",
             "promptFailed": "Error al enviar el prompt",
+            "imageSourceMissing": "No se proporcionó ninguna fuente de imagen",
+            "noImageTargets": "No hay destinos de imagen compatibles en el flujo de trabajo.\nHaz clic derecho en un nodo Load Image de ComfyUI → Mark as → Send Image Target",
+            "imageSent": "Imagen enviada al flujo de trabajo",
+            "imageSendFailed": "No se pudo enviar la imagen al flujo de trabajo: {message}",
+            "imageSending": "Enviando la imagen al flujo de trabajo...",
+            "imageDownloading": "Descargando la imagen y enviándola al flujo de trabajo...",
             "nodeTypeExcluded": "Tipo de nodo \"{type}\" excluido de los destinos de envío"
         },
         "nodeSelector": {
@@ -2561,8 +2675,10 @@
             "lora": "LoRA",
             "embedding": "Embedding",
             "prompt": "Prompt",
+            "image": "Imagen",
             "replace": "Reemplazar",
             "append": "Añadir",
+            "send": "Enviar",
             "selectTargetNode": "Seleccionar nodo de destino",
             "sendToAll": "Enviar a todos",
             "excludeNodeType": "No volver a sugerir este tipo de nodo"
@@ -2585,12 +2701,20 @@
         "title": "Ayuda y tutoriales",
         "tabs": {
             "gettingStarted": "Comenzando",
-            "updateVlogs": "Vlogs de actualización",
+            "updates": "Actualizaciones",
             "documentation": "Documentación",
             "shortcuts": "Atajos"
         },
         "gettingStarted": {
             "title": "Comenzando con el gestor de LoRA",
+            "stepsTitle": "Primeros pasos",
+            "steps": {
+                "configure": "Configura tus carpetas de modelos y añade una clave API de CivitAI si tienes previsto descargar modelos.",
+                "find": "Encuentra un modelo explorando carpetas o buscando por nombre, etiquetas y palabras de activación.",
+                "send": "Usa «Enviar a ComfyUI» o copia la sintaxis de LoRA en un nodo de LoRA Manager compatible.",
+                "refresh": "Usa Actualizar después de cambiar archivos fuera de LoRA Manager; reconstruye la caché solo si hay inconsistencias."
+            },
+            "readGuide": "Abrir la guía de inicio",
             "replayTutorial": "Repetir tutorial"
         },
         "shortcuts": {
@@ -2615,7 +2739,6 @@
                 "closeModal": "Cerrar modal / panel",
                 "openShortcuts": "Abrir este panel de atajos",
                 "refresh": "Actualizar la lista de modelos",
-                "fetchMetadata": "Obtener metadatos de CivitAI (solo páginas de modelos)",
                 "downloadModel": "Descargar un modelo (solo páginas de modelos)",
                 "toggleBulkMode": "Activar/desactivar el modo por lotes",
                 "selectAll": "Seleccionar todos los modelos visibles",
@@ -2637,17 +2760,26 @@
             "title": "Últimas actualizaciones",
             "watchOnYouTube": "Ver en YouTube",
             "playlistTitle": "Lista de reproducción de actualizaciones del gestor de LoRA",
-            "playlistDescription": "Ve todos los videos de actualización mostrando las últimas características y mejoras."
+            "playlistDescription": "Ve todos los videos de actualización mostrando las últimas características y mejoras.",
+            "releaseNotes": "Leer las notas de la versión en GitHub"
         },
         "documentation": {
             "title": "Documentación",
-            "general": "General",
+            "startSupport": "Inicio y soporte",
+            "workingWithAssets": "Trabajar con recursos",
+            "integrationConfiguration": "Integración y configuración",
+            "gettingStarted": "Comenzando",
+            "faq": "Preguntas frecuentes",
             "troubleshooting": "Solución de problemas",
-            "modelManagement": "Gestión de modelos",
+            "modelLibrary": "Biblioteca de modelos",
+            "downloadsOrganization": "Descargar y organizar modelos",
             "recipes": "Recetas",
-            "settings": "Configuración",
-            "extensions": "Extensiones",
-            "newBadge": "NUEVO"
+            "workflowLibrary": "Biblioteca de flujos de trabajo",
+            "comfyuiIntegration": "Integración con ComfyUI",
+            "configuration": "Configuración",
+            "loraSyntax": "Sintaxis de LoRA y nombres de archivo duplicados",
+            "browserExtension": "Extensión LM Civitai",
+            "browseAll": "Explorar toda la documentación"
         },
         "newContentBadge": "NUEVO"
     },
@@ -2777,6 +2909,8 @@
             "autoOrganizeProgressUnavailable": "Auto-organización completada con {success} movidos, {failures} fallidos de un total de {total} modelos; el progreso en vivo no estuvo disponible",
             "autoOrganizeFailed": "Auto-organización fallida: {error}",
             "filenameTemplateSuccess": "Plantilla de nombres de archivo aplicada exitosamente para {count} {type}",
+            "filenameTemplateScopedSuccess": "{count} archivos renombrados",
+            "filenameTemplateNothingToRename": "No hay archivos que renombrar: los archivos afectados ya coinciden o no tienen un nombre original registrado",
             "filenameTemplatePartialSuccess": "Plantilla de nombres de archivo aplicada con {success} renombrados, {failures} fallidos de un total de {total} modelos",
             "filenameTemplateFailed": "Aplicación de la plantilla de nombres de archivo fallida: {error}",
             "noModelsSelected": "No hay modelos seleccionados"

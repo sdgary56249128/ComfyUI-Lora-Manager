@@ -24,7 +24,7 @@ from ...services.connectivity_guard import (
     OFFLINE_FRIENDLY_MESSAGE,
     is_expected_offline_error,
 )
-from ...services.metadata_sync_service import MetadataSyncService
+from ...services.metadata_sync_service import MetadataSyncService, normalize_creator_updates
 from ...services.model_file_service import (
     ModelMoveService,
     normalize_relative_folder,
@@ -707,6 +707,22 @@ class ModelManagementHandler:
                 metadata_path
             )
 
+            # The relink payload is built from the sidecar and then becomes the
+            # cache entry. For checkpoint/other libraries sub_type is derived
+            # from the root that holds the file, but the sidecar may be stale
+            # (imported before the move), missing (freshly recreated) or seeded
+            # with CivitAI's own model type ("Checkpoint" for a UNet file).
+            # Carry the location-derived value into the payload so the rebuilt
+            # sidecar and cache keep the model under the loader that can load
+            # it, instead of flipping it to a checkpoint until the next restart.
+            resolve_sub_type = getattr(
+                self._service.scanner, "resolve_sub_type_for_path", None
+            )
+            if callable(resolve_sub_type) and isinstance(local_metadata, dict):
+                resolved_sub_type = resolve_sub_type(file_path)
+                if resolved_sub_type:
+                    local_metadata["sub_type"] = resolved_sub_type
+
             relink_kwargs = {
                 "file_path": file_path,
                 "metadata": local_metadata,
@@ -971,6 +987,13 @@ class ModelManagementHandler:
                 )
 
             metadata_updates = {k: v for k, v in data.items() if k != "file_path"}
+            try:
+                metadata_updates = normalize_creator_updates(metadata_updates)
+            except ValueError as exc:
+                return web.json_response(
+                    {"success": False, "error": str(exc)},
+                    status=400,
+                )
 
             updated_metadata = await self._metadata_sync.save_metadata_updates(
                 file_path=file_path,
@@ -1720,9 +1743,24 @@ class ModelQueryHandler:
             file_path = request.query.get("file_path")
             if not file_path:
                 return web.Response(text="File path is required", status=400)
-            metadata = await self._service.get_model_metadata(file_path)
+            metadata, partial, offline = await self._service.get_model_metadata_with_fallback(
+                file_path
+            )
             if metadata is not None:
-                return web.json_response({"success": True, "metadata": metadata})
+                return web.json_response(
+                    {
+                        "success": True,
+                        "metadata": metadata,
+                        # ``partial``: rebuilt from the cache because the
+                        # .metadata.json could not be read (offline drive,
+                        # unmounted share, missing/corrupt sidecar).
+                        # ``offline``: the model path is not under a reachable
+                        # root, so file actions will fail even when the sidecar
+                        # itself is readable (centralized sidecar storage).
+                        "partial": partial,
+                        "offline": offline,
+                    }
+                )
             return web.json_response(
                 {
                     "success": False,
@@ -1957,8 +1995,12 @@ class ModelQueryHandler:
             return web.json_response({"success": False, "error": str(exc)}, status=500)
 
 
-def _is_truthy(value: Optional[str]) -> bool:
-    """Parse an optional boolean query-string flag."""
+def _is_truthy(value: Any) -> bool:
+    """Parse an optional boolean flag from a query string or JSON body.
+
+    Strict: only ``True``/``1`` and the strings ``1``/``true``/``yes``/``on``
+    count, so ``"false"`` or ``0`` stay false.
+    """
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
@@ -2190,6 +2232,26 @@ class ModelDownloadHandler:
             # Normalize falsy payloads (e.g. {}) to None (#1058)
             file_params = (json.loads(file_params_json) if file_params_json else None) or None
 
+            resolved = {}
+            if self._download_coordinator is not None:
+                try:
+                    resolved = await self._download_coordinator.resolve_download_target({
+                        "model_id": model_id,
+                        "model_version_id": model_version_id,
+                        "source": source,
+                        "file_params": file_params,
+                    })
+                except Exception as exc:
+                    # Queueing remains available during metadata outages. The
+                    # queue service conservatively dedups these unresolved rows.
+                    self._logger.warning("Could not canonicalize download target: %s", exc)
+
+            model_id = resolved.get("model_id", model_id)
+            model_version_id = resolved.get("model_version_id", model_version_id)
+            model_name = model_name or resolved.get("model_name", "")
+            version_name = version_name or resolved.get("version_name", "")
+            file_params = resolved.get("file_params", file_params)
+
             service = await DownloadQueueService.get_instance()
             item = await service.add_to_queue(
                 download_id=download_id,
@@ -2201,7 +2263,14 @@ class ModelDownloadHandler:
                 source=source,
                 file_params=file_params,
             )
-            return web.json_response({"success": True, "item": item})
+            duplicate = item.pop("duplicate", False)
+            return web.json_response({
+                "success": True,
+                "queued": bool(item) and not duplicate,
+                "duplicate": duplicate,
+                "reason": "already_queued" if duplicate else None,
+                "item": item,
+            })
         except Exception as exc:
             self._logger.error(
                 "Error adding to download queue: %s", exc, exc_info=True
@@ -2817,7 +2886,7 @@ class ModelMoveHandler:
                 return web.json_response(
                     {"success": False, "error": "Folder path is required"}, status=400
                 )
-            dry_run = bool(data.get("dry_run"))
+            dry_run = _is_truthy(data.get("dry_run"))
             result = await self._move_service.delete_folder(
                 folder_path, dry_run=dry_run
             )
@@ -2960,14 +3029,24 @@ class ModelAutoOrganizeHandler:
         self._logger = logger
 
     async def auto_organize_models(self, request: web.Request) -> web.Response:
+        # ``dry_run`` may come from the query string or the POST body; either
+        # one set to a true value makes the request a preview. ``file_paths``
+        # scopes a preview and may come from either side too: a POST body, or
+        # repeated ``file_paths`` query params for GET-only clients. A body
+        # value wins when both are present.
+        dry_run = False
         try:
-            file_paths = None
+            file_paths = [
+                path for path in request.query.getall("file_paths", None) or [] if path
+            ] or None
             exclusion_patterns = None
             settings_manager = get_settings_manager()
+            dry_run = _is_truthy(request.query.get("dry_run"))
             if request.method == "POST":
                 try:
                     data = await request.json()
-                    file_paths = data.get("file_paths")
+                    file_paths = data.get("file_paths") or file_paths
+                    dry_run = dry_run or _is_truthy(data.get("dry_run"))
                     if "exclusion_patterns" in data:
                         exclusion_patterns = (
                             settings_manager.normalize_auto_organize_exclusions(
@@ -2979,10 +3058,14 @@ class ModelAutoOrganizeHandler:
 
             result = await self._use_case.execute(
                 file_paths=file_paths,
-                progress_callback=self._progress_callback,
+                # A dry run is a plain request/response preview: no progress
+                # toast, and nothing changed on disk to broadcast.
+                progress_callback=None if dry_run else self._progress_callback,
                 exclusion_patterns=exclusion_patterns,
+                dry_run=dry_run,
             )
-            _broadcast_models_changed()
+            if not dry_run:
+                _broadcast_models_changed()
             return web.json_response(result.to_dict())
         except AutoOrganizeInProgressError:
             return web.json_response(
@@ -2994,16 +3077,18 @@ class ModelAutoOrganizeHandler:
             )
         except Exception as exc:
             self._logger.error("Error in auto_organize_models: %s", exc, exc_info=True)
-            try:
-                await self._progress_callback.on_progress(
-                    {
-                        "type": "auto_organize_progress",
-                        "status": "error",
-                        "error": str(exc),
-                    }
-                )
-            except Exception:  # pragma: no cover - defensive reporting
-                pass
+            # A dry run never reports progress, so its failure must not either.
+            if not dry_run:
+                try:
+                    await self._progress_callback.on_progress(
+                        {
+                            "type": "auto_organize_progress",
+                            "status": "error",
+                            "error": str(exc),
+                        }
+                    )
+                except Exception:  # pragma: no cover - defensive reporting
+                    pass
             return web.json_response({"success": False, "error": str(exc)}, status=500)
 
     async def get_auto_organize_progress(self, request: web.Request) -> web.Response:
@@ -3040,12 +3125,37 @@ class ModelFilenameTemplateHandler:
         self._logger = logger
 
     async def apply_filename_template(self, request: web.Request) -> web.Response:
+        # ``file_paths`` scopes a bulk-selection apply, ``folder_paths`` scopes
+        # it to one or more absolute directories (recursive), and ``dry_run``
+        # returns the rename plan without touching the disk. All three may come
+        # from the POST body or the query string (the browser extension is
+        # GET-only); a body value wins when both are present.
+        file_paths = None
+        folder_paths = None
+        dry_run = False
         try:
-            file_paths = None
+            dry_run = _is_truthy(request.query.get("dry_run"))
+            raw_query_folder_paths = [
+                path.strip()
+                for value in request.query.getall("folder_paths", [])
+                for path in value.split(",")
+                if path.strip()
+            ]
+            folder_paths = raw_query_folder_paths or None
             if request.method == "POST":
                 try:
                     data = await request.json()
                     file_paths = data.get("file_paths")
+                    body_folder_paths = data.get("folder_paths")
+                    if isinstance(body_folder_paths, str):
+                        body_folder_paths = [body_folder_paths]
+                    if isinstance(body_folder_paths, (list, tuple)):
+                        folder_paths = [
+                            path
+                            for path in body_folder_paths
+                            if isinstance(path, str) and path.strip()
+                        ]
+                    dry_run = dry_run or _is_truthy(data.get("dry_run"))
                 except Exception:  # pragma: no cover - permissive path
                     pass
             else:
@@ -3061,9 +3171,12 @@ class ModelFilenameTemplateHandler:
 
             result = await self._use_case.execute(
                 file_paths=file_paths,
-                progress_callback=self._progress_callback,
+                folder_paths=folder_paths,
+                dry_run=dry_run,
+                progress_callback=None if dry_run else self._progress_callback,
             )
-            _broadcast_models_changed()
+            if not dry_run:
+                _broadcast_models_changed()
             return web.json_response(result.to_dict())
         except AutoOrganizeInProgressError:
             return web.json_response(
@@ -3073,20 +3186,26 @@ class ModelFilenameTemplateHandler:
                 },
                 status=409,
             )
+        except ValueError as exc:
+            # A folder outside the configured library roots is a request error,
+            # not a server failure: report it without a progress toast.
+            return web.json_response({"success": False, "error": str(exc)}, status=400)
         except Exception as exc:
             self._logger.error(
                 "Error in apply_filename_template: %s", exc, exc_info=True
             )
-            try:
-                await self._progress_callback.on_progress(
-                    {
-                        "type": "filename_template_progress",
-                        "status": "error",
-                        "error": str(exc),
-                    }
-                )
-            except Exception:  # pragma: no cover - defensive reporting
-                pass
+            # A dry run never reports progress, so its failure must not either.
+            if not dry_run:
+                try:
+                    await self._progress_callback.on_progress(
+                        {
+                            "type": "filename_template_progress",
+                            "status": "error",
+                            "error": str(exc),
+                        }
+                    )
+                except Exception:  # pragma: no cover - defensive reporting
+                    pass
             return web.json_response({"success": False, "error": str(exc)}, status=500)
 
 

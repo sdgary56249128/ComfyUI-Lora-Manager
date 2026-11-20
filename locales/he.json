@@ -478,12 +478,7 @@
             "cycleOnHover": "עבור בין תמונות דוגמה בריחוף",
             "cycleOnHoverHelp": "בריחוף מעל תמונת התצוגה המקדימה של כרטיס, תמונות הדוגמה שלו מוצגות בזו אחר זו. ריחוף מעל הכותרת העליונה או התחתונה של הכרטיס אינו מתחיל את המעבר, כך שכפתורי הפעולה וההסברים הקופצים נשארים שמישים. תמונת התצוגה המקדימה שנבחרה נשארת ללא שינוי. תצוגות מקדימות של וידאו אינן מושפעות.",
             "cycleInterval": "מרווח החלפה",
-            "cycleIntervalHelp": "הזמן בין החלפת תמונות דוגמה בעת ריחוף מעל כרטיס.",
-            "cycleIntervalOptions": {
-                "fast": "מהיר (1.5 שניות)",
-                "normal": "רגיל (2 שניות)",
-                "relaxed": "נינוח (3 שניות)"
-            }
+            "cycleIntervalHelp": "הזמן בין החלפת תמונות דוגמה בעת ריחוף מעל כרטיס."
         },
         "autoOrganizeExclusions": {
             "label": "יוצא דופן של ארגון אוטומטי",
@@ -766,6 +761,13 @@
         "priorityTags": {
             "title": "תגיות עדיפות",
             "description": "התאם את סדר העדיפות של התגיות עבור כל סוג מודל (לדוגמה: character, concept, style(toon|toon_style))",
+            "unsortedFallback": {
+                "label": "שליחת מודלים ללא התאמה לתגית עדיפות לתיקייה אחת",
+                "help": "מודלים שאין להם התאמה לתגית עדיפות מועברים לתיקייה אחת במקום לתיקייה שנבנית מ-{first_tag}. מודלים ללא תגיות אינם מושפעים. כבוי כברירת מחדל; תיקיות קיימות אינן משתנות עד שהמודל יאורגן מחדש.",
+                "folderLabel": "שם התיקייה",
+                "folderHelp": "משמש במקום {first_tag} כשאין התאמה לתגית עדיפות. עם התבנית המוגדרת כברירת מחדל {base_model}/{first_tag} התוצאה היא {base_model} ואחריו שם התיקייה. השאר ריק כדי לשמור על ההתנהגות הנוכחית.",
+                "folderPlaceholder": "unsorted"
+            },
             "placeholder": "character, concept, style(toon|toon_style)",
             "helpLinkLabel": "פתח עזרה בנושא תגיות עדיפות",
             "modelTypes": {
@@ -1086,6 +1088,11 @@
             "checkUpdates": "בדוק עדכונים לבחירה",
             "moveAll": "העבר הכל לתיקייה",
             "autoOrganize": "ארגן אוטומטית נבחרים",
+            "applyFilenameTemplate": "החל תבנית שם קובץ על הנבחרים",
+            "filenameTemplateScope": {
+                "selected": "הבחירה",
+                "folder": "התיקייה הזו"
+            },
             "skipMetadataRefresh": "דילוג על רענון מטא-נתונים לנבחרים",
             "resumeMetadataRefresh": "המשך רענון מטא-נתונים לנבחרים",
             "setFavorite": "הגדר כמועדף",
@@ -1137,6 +1144,7 @@
             "copyRecipeSyntax": "העתק תחביר מתכון",
             "sendToWorkflowAppend": "שלח ל-Workflow (הוסף)",
             "sendToWorkflowReplace": "שלח ל-Workflow (החלף)",
+            "sendImageToWorkflow": "שלח תמונה אל workflow",
             "openExamples": "פתח תיקיית דוגמאות",
             "downloadExamples": "הורד תמונות דוגמה",
             "downloadMissingExamples": "הורדת חסרים",
@@ -1404,6 +1412,9 @@
             "sendRecipe": {
                 "missingId": "לא ניתן לשלוח מתכון: חסר מזהה מתכון",
                 "failed": "שליחת המתכון ל-workflow נכשלה"
+            },
+            "sendImage": {
+                "missingImage": "לא ניתן לשלוח את התמונה: למתכון הזה אין תמונת תצוגה מקדימה"
             },
             "viewLoras": {
                 "missingId": "לא ניתן להציג LoRAs: חסר מזהה מתכון",
@@ -1707,6 +1718,11 @@
         "scanFolder": "סרוק תיקייה זו",
         "scanFolderResult": {
             "missing": "תיקייה זו אינה קיימת עוד בדיסק. רענן את סרגל הצד ונסה שוב."
+        },
+        "applyFilenameTemplate": "החל תבנית שם קובץ על תיקייה זו",
+        "applyFilenameTemplateResult": {
+            "missing": "תיקייה זו אינה קיימת עוד בדיסק. רענן את סרגל הצד ונסה שוב.",
+            "unsupported": "תבניות שמות קבצים אינן זמינות בעמוד זה."
         }
     },
     "statistics": {
@@ -1821,6 +1837,54 @@
         }
     },
     "modals": {
+        "autoOrganizePreview": {
+            "title": "תצוגה מקדימה של ארגון אוטומטי",
+            "scopeSelected": "מודלים נבחרים",
+            "scopeAll": "כל המודלים",
+            "scope": "היקף: {scope} · {count} מודלים",
+            "previewNotice": "תצוגה מקדימה בלבד. לא הועברו קבצים ולא נוקו תיקיות.",
+            "emptyPreview": "אין מודלים זמינים לתצוגה מקדימה זו.",
+            "alreadyOrganized": "כל המודלים כבר נמצאים במיקום הנכון.",
+            "loadingTitle": "מחשב תצוגה מקדימה...",
+            "loadingMessage": "לא מתבצע שום שינוי בקבצים.",
+            "previewFailed": "התצוגה המקדימה נכשלה",
+            "retry": "נסה שוב",
+            "statWillMove": "יועברו",
+            "statSkipped": "דולגו",
+            "statIssues": "בעיות",
+            "issuesWarning": "צפויים {count} מודלים להיכשל; שאר המודלים עדיין יעובדו.",
+            "detailsLabel": "פרטי התצוגה המקדימה",
+            "movesTab": "העברות ({count})",
+            "skippedTab": "דולגו ({count})",
+            "issuesTab": "בעיות ({count})",
+            "searchPlaceholder": "חפש מודל או נתיב...",
+            "from": "מקור",
+            "to": "יעד",
+            "location": "מיקום",
+            "organizingWith": "ארגון לפי:",
+            "flatStructureRule": "מבנה שטוח (שורש הספרייה)",
+            "emptyMoves": "אין מודלים שצריך להעביר.",
+            "emptySkipped": "לא ידולגו מודלים.",
+            "emptyIssues": "אין בעיות לבדיקה.",
+            "emptySearch": "אין תוצאות שמתאימות לחיפוש שלך.",
+            "replanNote": "ההרצה מחשבת מחדש לפי מצב הספרייה העדכני, לכן התוצאות בפועל עשויות להיות שונות מתצוגה מקדימה זו.",
+            "copyReport": "העתק דוח",
+            "refresh": "רענן תצוגה מקדימה",
+            "apply": "ארגן ({count})",
+            "noMoves": "אין העברות ליישום",
+            "pageStatus": "{from}–{to} מתוך {total}",
+            "reasons": {
+                "already_organized": "כבר מאורגן",
+                "no_file_path": "אין נתיב קובץ",
+                "outside_roots": "מחוץ לשורשי הספרייה",
+                "missing_metadata": "חסרים מטא-נתונים",
+                "path_too_long": "נתיב היעד ארוך מדי",
+                "target_exists": "היעד כבר קיים",
+                "planned_collision": "התנגשות בהעברות מתוכננות",
+                "move_failed": "ההעברה נכשלה",
+                "error": "שגיאה"
+            }
+        },
         "exclude": {
             "confirm": "החרג"
         },
@@ -1963,6 +2027,16 @@
         "filenameTemplateConfirm": {
             "titleApply": "להחיל תבנית שם קובץ על הספרייה?",
             "titleRevert": "לשחזר שמות קבצים מקוריים?",
+            "titleApplySelected": "לשנות את שמות הקבצים הנבחרים?",
+            "titleApplyFolder": "לשנות את שמות הקבצים בתיקייה זו?",
+            "titleRevertSelected": "לשחזר את שמות הקבצים המקוריים של הבחירה?",
+            "titleRevertFolder": "לשחזר את שמות הקבצים המקוריים בתיקייה זו?",
+            "messageApplySelected": "מתוך {total} קבצים נבחרים, {success} יקבלו שם חדש לפי תבנית שם הקובץ. {skipped} כבר תואמים או מדולגים; {failures} לא ניתן לשנות את שמם. הנתיב היחסי ש-ComfyUI רואה ישתנה; השם המקורי של כל מודל נשמר במטא-נתונים.",
+            "messageApplyFolder": "מתוך {total} קבצים בתיקייה זו (כולל תת-תיקיות), {success} יקבלו שם חדש לפי תבנית שם הקובץ. {skipped} כבר תואמים או מדולגים; {failures} לא ניתן לשנות את שמם. הנתיב היחסי ש-ComfyUI רואה ישתנה; השם המקורי של כל מודל נשמר במטא-נתונים.",
+            "messageRevertSelected": "לא הוגדרה תבנית שם קובץ, ולכן יוחזרו שמות הקבצים המקוריים שנרשמו. מתוך {total} קבצים נבחרים, {success} יחזרו לשם המקורי; {skipped} אינם כוללים שם מקורי רשום או שכבר תואמים; {failures} לא ניתן לשנות את שמם.",
+            "messageRevertFolder": "לא הוגדרה תבנית שם קובץ, ולכן יוחזרו שמות הקבצים המקוריים שנרשמו. מתוך {total} קבצים בתיקייה זו (כולל תת-תיקיות), {success} יחזרו לשם המקורי; {skipped} אינם כוללים שם מקורי רשום או שכבר תואמים; {failures} לא ניתן לשנות את שמם.",
+            "renameCountButton": "שינוי שם של {count} קבצים",
+            "restoreCountButton": "שחזור {count} שמות קבצים",
             "revertButton": "שחזר שמות קבצים מקוריים"
         },
         "sidecarMigrationConfirm": {
@@ -2163,7 +2237,35 @@
                 "aboutThisVersion": "אודות גרסה זו",
                 "baseModelSearchPlaceholder": "חפש מודל בסיס...",
                 "baseModelSuggested": "מוצע",
-                "baseModelNoMatch": "אין מודלי בסיס תואמים"
+                "baseModelNoMatch": "אין מודלי בסיס תואמים",
+                "creator": "יוצר",
+                "creatorAdd": "הוסף יוצר",
+                "creatorEdit": "ערוך יוצר",
+                "creatorSearchPlaceholder": "חפש יוצרים או הקלד שם חדש...",
+                "creatorLibraryHeader": "יוצרים בספרייה שלך",
+                "creatorMatchingHeader": "יוצרים מתאימים",
+                "creatorLibraryCount": "{count} בספרייה",
+                "creatorCurrent": "נוכחי: {name}",
+                "creatorCreate": "צור «{name}»",
+                "creatorCreateAnnounce": "לחץ Enter כדי ליצור את {name}.",
+                "creatorNew": "יוצר חדש",
+                "creatorNoMatch": "אין יוצר קיים שמתאים ל«{name}»",
+                "creatorEmptyLibrary": "עדיין אין יוצרים בספרייה שלך. הקלד שם כדי להוסיף את הראשון.",
+                "creatorModelCount": "{count} מודלים",
+                "creatorModelCountOne": "{count} מודל",
+                "creatorMatchCount": "{count} התאמות",
+                "creatorMatchCountOne": "{count} התאמה",
+                "creatorShowing": "מציג {shown} מתוך {total} — המשך להקליד כדי לצמצם",
+                "creatorRemove": "הסר יוצר",
+                "creatorManual": "ידני",
+                "creatorManualHint": "נוסף ידנית. רענון מטא-נתונים לא ידרוס אותו.",
+                "creatorSaved": "היוצר עודכן",
+                "creatorRemoved": "היוצר הוסר",
+                "creatorSaveFailed": "לא ניתן היה לעדכן את היוצר. נסה שוב.",
+                "creatorLoadFailed": "לא ניתן היה לטעון יוצרים. עדיין אפשר להקליד שם חדש.",
+                "creatorTooLong": "שם היוצר ארוך מדי (עד 64 תווים)",
+                "creatorLoading": "טוען יוצרים...",
+                "creatorKeyboardHint": "↑↓ ניווט · ↵ בחירה · esc ביטול"
             },
             "notes": {
                 "saved": "הערות נשמרו בהצלחה",
@@ -2211,6 +2313,7 @@
             "description": {
                 "noDescription": "אין תיאור מודל זמין",
                 "failedToLoad": "טעינת תיאור המודל נכשלה",
+                "offline": "התיאור נשמר יחד עם קובץ המודל, שנמצא בדיסק לא זמין. חבר מחדש את הדיסק כדי לקרוא אותו.",
                 "editTitle": "ערוך תיאור מודל",
                 "validation": {
                     "cannotBeEmpty": "התיאור לא יכול להיות ריק"
@@ -2243,6 +2346,10 @@
                 "noReLicense": "נדרשות אותן הרשאות",
                 "restrictionsLabel": "הגבלות רישיון"
             },
+            "notices": {
+                "offline": "הדיסק שמכיל את המודל הזה אינו זמין. מוצג מידע שמור במטמון — פעולות קובץ ועריכות לא יהיו זמינות עד לחיבור מחדש.",
+                "partial": "לא ניתן היה לקרוא את קובץ מטא-הנתונים של המודל. מוצג מידע שמור במטמון — ייתכן שהתיאור, תמונות לדוגמה ותמונת הפרופיל של היוצר לא יהיו זמינים."
+            },
             "loading": {
                 "exampleImages": "טוען תמונות דוגמה...",
                 "description": "טוען תיאור מודל...",
@@ -2274,7 +2381,8 @@
                 "nsfwX": "תוכן בדירוג X",
                 "nsfwXxx": "תוכן בדירוג XXX",
                 "layoutGallery": "תצוגת גלריה",
-                "layoutList": "תצוגת רשימה"
+                "layoutList": "תצוגת רשימה",
+                "sendImage": "שלח תמונה אל workflow"
             },
             "versions": {
                 "heading": "גרסאות המודל",
@@ -2554,6 +2662,12 @@
             "embeddingFailed": "הוספת Embedding נכשלה",
             "promptSent": "פרומפט נשלחה ל-workflow",
             "promptFailed": "שליחת הפרומפט נכשלה",
+            "imageSourceMissing": "לא סופק מקור תמונה",
+            "noImageTargets": "אין יעדי תמונה תואמים ב-workflow.\nלחץ לחיצה ימנית על צומת Load Image ב-ComfyUI → Mark as → Send Image Target",
+            "imageSent": "התמונה נשלחה אל workflow",
+            "imageSendFailed": "שליחת התמונה אל workflow נכשלה: {message}",
+            "imageSending": "שולח את התמונה אל workflow...",
+            "imageDownloading": "מוריד את התמונה ושולח אותה אל workflow...",
             "nodeTypeExcluded": "סוג הצומת \"{type}\" הוחרג מיעדי השליחה"
         },
         "nodeSelector": {
@@ -2561,8 +2675,10 @@
             "lora": "LoRA",
             "embedding": "Embedding",
             "prompt": "פרומפט",
+            "image": "תמונה",
             "replace": "החלף",
             "append": "הוסף",
+            "send": "שלח",
             "selectTargetNode": "בחר צומת יעד",
             "sendToAll": "שלח לכל",
             "excludeNodeType": "לא להציע שוב סוג צומת זה"
@@ -2585,12 +2701,20 @@
         "title": "עזרה ומדריכים",
         "tabs": {
             "gettingStarted": "תחילת עבודה",
-            "updateVlogs": "בלוגי וידאו של עדכונים",
+            "updates": "עדכונים",
             "documentation": "תיעוד",
             "shortcuts": "קיצורי דרך"
         },
         "gettingStarted": {
             "title": "תחילת עבודה עם מנהל LoRA",
+            "stepsTitle": "צעדים ראשונים",
+            "steps": {
+                "configure": "הגדר את תיקיות המודלים והוסף מפתח API של CivitAI אם בכוונתך להוריד מודלים.",
+                "find": "מצא מודל על ידי עיון בתיקיות או חיפוש לפי שם, תגיות ומילות טריגר.",
+                "send": "השתמש באפשרות שלח ל-ComfyUI או העתק את תחביר LoRA אל צומת LoRA Manager תואם.",
+                "refresh": "השתמש באפשרות רענן לאחר שינוי קבצים מחוץ ל-LoRA Manager; בנה מחדש את המטמון רק כאשר יש אי-התאמות."
+            },
+            "readGuide": "פתח את מדריך תחילת העבודה",
             "replayTutorial": "הפעל את המדריך מחדש"
         },
         "shortcuts": {
@@ -2615,7 +2739,6 @@
                 "closeModal": "סגור חלון / פאנל",
                 "openShortcuts": "פתח את פאנל קיצורי הדרך הזה",
                 "refresh": "רענן את רשימת המודלים",
-                "fetchMetadata": "אחזר מטא-נתונים מ-CivitAI (דפי מודלים בלבד)",
                 "downloadModel": "הורד מודל (דפי מודלים בלבד)",
                 "toggleBulkMode": "הפעל/כבה מצב בכמות גדולה",
                 "selectAll": "בחר את כל המודלים הגלויים",
@@ -2637,17 +2760,26 @@
             "title": "עדכונים אחרונים",
             "watchOnYouTube": "צפה ביוטיוב",
             "playlistTitle": "פלייליסט עדכוני מנהל LoRA",
-            "playlistDescription": "צפה בכל סרטוני העדכונים המציגים את התכונות והשיפורים האחרונים."
+            "playlistDescription": "צפה בכל סרטוני העדכונים המציגים את התכונות והשיפורים האחרונים.",
+            "releaseNotes": "קרא את הערות השחרור ב-GitHub"
         },
         "documentation": {
             "title": "תיעוד",
-            "general": "כללי",
+            "startSupport": "התחלה ותמיכה",
+            "workingWithAssets": "עבודה עם נכסים",
+            "integrationConfiguration": "שילוב ותצורה",
+            "gettingStarted": "תחילת עבודה",
+            "faq": "שאלות נפוצות",
             "troubleshooting": "פתרון בעיות",
-            "modelManagement": "ניהול מודלים",
+            "modelLibrary": "ספריית מודלים",
+            "downloadsOrganization": "הורדה וארגון מודלים",
             "recipes": "מתכונים",
-            "settings": "הגדרות ותצורה",
-            "extensions": "הרחבות",
-            "newBadge": "חדש"
+            "workflowLibrary": "ספריית workflow",
+            "comfyuiIntegration": "שילוב ComfyUI",
+            "configuration": "תצורה",
+            "loraSyntax": "תחביר LoRA ושמות קבצים כפולים",
+            "browserExtension": "תוסף LM Civitai",
+            "browseAll": "עיין בכל התיעוד"
         },
         "newContentBadge": "חדש"
     },
@@ -2777,6 +2909,8 @@
             "autoOrganizeProgressUnavailable": "הארגון האוטומטי הושלם עם {success} שהועברו, {failures} שנכשלו מתוך {total} מודלים; התקדמות בזמן אמת לא הייתה זמינה",
             "autoOrganizeFailed": "הארגון האוטומטי נכשל: {error}",
             "filenameTemplateSuccess": "תבנית שם הקובץ הוחלה בהצלחה עבור {count} {type}",
+            "filenameTemplateScopedSuccess": "שונו שמותיהם של {count} קבצים",
+            "filenameTemplateNothingToRename": "אין קבצים לשינוי שם: הקבצים בטווח כבר תואמים, או שאין להם שם מקורי רשום",
             "filenameTemplatePartialSuccess": "החלת תבנית שם הקובץ הושלמה עם {success} ששונה שמם, {failures} שנכשלו מתוך {total} מודלים",
             "filenameTemplateFailed": "החלת תבנית שם הקובץ נכשלה: {error}",
             "noModelsSelected": "לא נבחרו מודלים"

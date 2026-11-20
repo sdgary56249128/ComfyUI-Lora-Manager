@@ -12,8 +12,11 @@ import { createBaseModelPicker, inferBaseModelsFromFilepaths } from '../componen
 import { getPriorityTagSuggestions } from '../utils/priorityTagHelpers.js';
 import { eventManager } from '../utils/EventManager.js';
 import { translate } from '../utils/i18nHelpers.js';
+import { showConfirmationModal } from '../utils/modalUtils.js';
+import { buildFilenameTemplateConfirmation, filenameTemplateSettingKey } from '../utils/filenameTemplateScope.js';
 import { probeExtension, delegateReimport, getCivitaiImageInfo } from '../utils/extensionReimportBridge.js';
 import { getNsfwLevelSelector } from '../components/shared/NsfwLevelSelector.js';
+import { AutoOrganizePreviewModal } from '../components/AutoOrganizePreviewModal.js';
 
 export class BulkManager {
     constructor() {
@@ -59,6 +62,7 @@ export class BulkManager {
                 checkUpdates: true,
                 moveAll: true,
                 autoOrganize: true,
+                filenameTemplate: true,
                 deleteAll: true,
                 setContentRating: true,
                 skipMetadataRefresh: true,
@@ -73,6 +77,7 @@ export class BulkManager {
                 checkUpdates: true,
                 moveAll: true,
                 autoOrganize: true,
+                filenameTemplate: true,
                 deleteAll: true,
                 setContentRating: false,
                 skipMetadataRefresh: true,
@@ -87,6 +92,7 @@ export class BulkManager {
                 checkUpdates: true,
                 moveAll: false,
                 autoOrganize: true,
+                filenameTemplate: true,
                 deleteAll: true,
                 setContentRating: true,
                 skipMetadataRefresh: true,
@@ -1977,7 +1983,7 @@ export class BulkManager {
     }
 
     /**
-     * Auto-organize selected models based on current path template settings
+     * Preview auto-organize for selected models before running the operation.
      */
     async autoOrganizeSelectedModels() {
         if (state.selectedModels.size === 0) {
@@ -1985,21 +1991,95 @@ export class BulkManager {
             return;
         }
 
+        const filePaths = Array.from(state.selectedModels);
+        const apiClient = getModelApiClient();
+        const previewModal = new AutoOrganizePreviewModal({
+            onApply: async () => {
+                try {
+                    await apiClient.autoOrganizeModels(filePaths);
+                    if (state.bulkMode) this.toggleBulkMode();
+                    resetAndReload(true);
+                } catch (error) {
+                    console.error('Error during bulk auto-organize:', error);
+                    showToast('toast.loras.autoOrganizeFailed', { error: error.message }, 'error');
+                }
+            },
+            onRefresh: () => this.loadAutoOrganizePreview(apiClient, filePaths, previewModal),
+            onClose: () => {
+                if (this.autoOrganizePreviewModal === previewModal) {
+                    this.autoOrganizePreviewModal = null;
+                }
+            },
+        });
+        this.autoOrganizePreviewModal = previewModal;
+        await this.loadAutoOrganizePreview(apiClient, filePaths, previewModal);
+    }
+
+    async loadAutoOrganizePreview(apiClient, filePaths, previewModal) {
+        previewModal.showLoading();
         try {
-            // Get selected file paths
-            const filePaths = Array.from(state.selectedModels);
+            const result = await apiClient.previewAutoOrganizeModels(filePaths);
+            previewModal.showResult(result);
+        } catch (error) {
+            console.error('Error previewing bulk auto-organize:', error);
+            previewModal.showError(error);
+        }
+    }
 
-            // Get the API client for the current model type
-            const apiClient = getModelApiClient();
+    /**
+     * Rename only the selected models according to the configured filename
+     * template.
+     *
+     * The counterpart to the library-wide "Apply to Library Now" button in
+     * Settings: users whose library is mostly fine point this at the files that
+     * are not. A dry run first reports how many files would actually change, so
+     * the confirmation can quote real counts instead of the whole selection.
+     */
+    async applyFilenameTemplateToSelectedModels() {
+        if (state.selectedModels.size === 0) {
+            showToast('toast.loras.noModelsSelected', {}, 'error');
+            return;
+        }
 
-            // Call the auto-organize method with selected file paths
-            await apiClient.autoOrganizeModels(filePaths);
+        const settingKey = filenameTemplateSettingKey(state.currentPageType);
+        if (!settingKey) {
+            return;
+        }
 
+        const apiClient = getModelApiClient();
+        if (typeof apiClient.previewFilenameTemplate !== 'function') {
+            return;
+        }
+
+        const filePaths = Array.from(state.selectedModels);
+        let preview;
+        try {
+            preview = await apiClient.previewFilenameTemplate({ filePaths });
+        } catch (error) {
+            console.error('Error previewing filename template apply:', error);
+            showToast('toast.loras.filenameTemplateFailed', { error: error.message }, 'error');
+            return;
+        }
+
+        if (!preview?.summary?.success) {
+            showToast('toast.loras.filenameTemplateNothingToRename', {}, 'info');
+            return;
+        }
+
+        const confirmed = await showConfirmationModal(
+            buildFilenameTemplateConfirmation(preview, 'selected', state.currentPageType)
+        );
+        if (!confirmed) {
+            return;
+        }
+
+        try {
+            await apiClient.applyFilenameTemplate(filePaths);
             if (state.bulkMode) this.toggleBulkMode();
             resetAndReload(true);
         } catch (error) {
-            console.error('Error during bulk auto-organize:', error);
-            showToast('toast.loras.autoOrganizeFailed', { error: error.message }, 'error');
+            // The API client already surfaced a toast with the failure reason.
+            console.error('Error applying filename template to selected models:', error);
         }
     }
 

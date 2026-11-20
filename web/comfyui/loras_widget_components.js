@@ -1,21 +1,119 @@
+import { COMMAND_IDS, getCommandShortcutLabel } from "./shortcuts.js";
+
 // Function to create toggle element
-export function createToggle(active, onChange) {
+export function createToggle(active, onChange, {
+  mixed = false,
+  disabled = false,
+  label = "Toggle LoRA",
+  focusable = false,
+} = {}) {
   const toggle = document.createElement("div");
   toggle.className = "lm-lora-toggle";
+  toggle.setAttribute("role", "checkbox");
+  toggle.setAttribute("aria-label", label);
+  toggle.setAttribute("aria-disabled", String(disabled));
+  toggle.tabIndex = focusable && !disabled ? 0 : -1;
 
-  updateToggleStyle(toggle, active);
+  updateToggleStyle(toggle, active, mixed);
+  toggle.classList.toggle("lm-lora-toggle--disabled", disabled);
 
-  toggle.addEventListener("click", (e) => {
+  const activate = (e) => {
     e.stopPropagation();
-    onChange(!active);
-  });
+    if (!disabled) {
+      onChange(!active);
+    }
+  };
+
+  toggle.addEventListener("click", activate);
+  if (focusable) {
+    toggle.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        activate(e);
+      }
+    });
+  }
 
   return toggle;
 }
 
 // Helper function to update toggle style
-export function updateToggleStyle(toggleEl, active) {
+export function updateToggleStyle(toggleEl, active, mixed = false) {
   toggleEl.classList.toggle("lm-lora-toggle--active", active);
+  toggleEl.classList.toggle("lm-lora-toggle--mixed", mixed);
+  toggleEl.setAttribute("aria-checked", mixed ? "mixed" : String(active));
+}
+
+export function createStrengthDragHandle() {
+  const handle = document.createElement("button");
+  handle.className = "lm-lora-strength-drag-handle";
+  handle.type = "button";
+  handle.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 8 4 4-4 4"/><path d="m6 8-4 4 4 4"/><path d="M2 12h20"/></svg>`;
+  handle.title = "Drag to scale all strengths";
+  handle.setAttribute("aria-label", "Drag to scale all strengths");
+  return handle;
+}
+
+export function createAddLoraButton(onClick) {
+  const button = document.createElement("button");
+  button.className = "lm-lora-add-button";
+  button.type = "button";
+  button.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>`;
+  // Resolve the hint lazily: the binding can be remapped while the graph stays
+  // open, so refresh it when the pointer reaches the button.
+  const updateShortcutHint = () => {
+    const shortcut = getCommandShortcutLabel(COMMAND_IDS.quickLoraPicker);
+    const suffix = shortcut ? ` (${shortcut})` : "";
+    button.title = `Add LoRA · Quick Picker${suffix}`;
+    button.setAttribute("aria-label", `Add LoRA with Quick Picker${suffix}`);
+  };
+  updateShortcutHint();
+  button.addEventListener("pointerenter", updateShortcutHint);
+  button.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onClick();
+  });
+  return button;
+}
+
+/**
+ * Header button that drops the rows which are switched off.
+ *
+ * Same 24px chrome as the add button and the strength drag handle, so the three
+ * header actions read as one group. The mark is a broom — "clean up the list" —
+ * rather than a struck-through list row, which read as "delete the last row".
+ *
+ * Glyph: Lucide "broom" (ISC).
+ */
+export function createSweepButton(onClick) {
+  const button = document.createElement("button");
+  button.className = "lm-lora-sweep-button";
+  button.type = "button";
+  button.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 10.5 22 2"/><path d="M14.734 13.841a2 2 0 0 0-.314-2.42L12.58 9.58a2 2 0 0 0-2.421-.314l-7.657 4.461A1 1 0 0 0 2.3 15.3l6.403 6.403a1 1 0 0 0 1.571-.204z"/><path d="m5 18 2-2"/><path d="m7.699 10.7 5.602 5.601"/></svg>`;
+  button.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onClick();
+  });
+  return button;
+}
+
+/**
+ * Reflect how many rows a sweep would remove.
+ *
+ * Pure DOM update: the caller passes the count derived from the current widget
+ * value. The header is rebuilt by setValue() whenever the value changes, so the
+ * count is fresh at render time and needs no hover re-read.
+ */
+export function updateSweepButtonState(button, offCount) {
+  const count = Number.isFinite(offCount) && offCount > 0 ? offCount : 0;
+  const label = count === 0
+    ? "No turned-off LoRAs to remove"
+    : `Remove ${count} turned-off LoRA${count === 1 ? "" : "s"}`;
+  button.disabled = count === 0;
+  button.title = label;
+  button.setAttribute("aria-label", label);
 }
 
 // Create arrow button for strength adjustment

@@ -478,12 +478,7 @@
             "cycleOnHover": "悬停时轮播示例图片",
             "cycleOnHoverHelp": "悬停在卡片的预览图片上时，会轮播其示例图片。悬停在卡片的头部或底部区域不会触发轮播，因此操作按钮和悬浮提示仍可正常使用。所选预览图片本身不会改变。视频预览不受影响。",
             "cycleInterval": "轮播间隔",
-            "cycleIntervalHelp": "悬停卡片时，示例图片切换的时间间隔。",
-            "cycleIntervalOptions": {
-                "fast": "快（1.5 秒）",
-                "normal": "正常（2 秒）",
-                "relaxed": "舒缓（3 秒）"
-            }
+            "cycleIntervalHelp": "悬停卡片时，示例图片切换的时间间隔。"
         },
         "autoOrganizeExclusions": {
             "label": "自动整理排除项",
@@ -766,6 +761,13 @@
         "priorityTags": {
             "title": "优先标签",
             "description": "为每种模型类型自定义标签优先级顺序 (例如: character, concept, style(toon|toon_style))",
+            "unsortedFallback": {
+                "label": "将没有匹配到优先标签的模型放入同一个文件夹",
+                "help": "没有匹配到优先标签的模型会放入同一个文件夹，而不是按 {first_tag} 创建文件夹。完全没有标签的模型不受影响。默认关闭；在重新整理模型之前，现有文件夹保持不变。",
+                "folderLabel": "文件夹名称",
+                "folderHelp": "没有匹配到优先标签时，用它替代 {first_tag}。在默认模板 {base_model}/{first_tag} 下，结果为 {base_model}/<文件夹名称>。留空则保持当前行为。",
+                "folderPlaceholder": "unsorted"
+            },
             "placeholder": "character, concept, style(toon|toon_style)",
             "helpLinkLabel": "打开优先标签帮助",
             "modelTypes": {
@@ -1086,6 +1088,11 @@
             "checkUpdates": "检查所选更新",
             "moveAll": "移动所选中到文件夹",
             "autoOrganize": "自动整理所选模型",
+            "applyFilenameTemplate": "将文件名模板应用到所选模型",
+            "filenameTemplateScope": {
+                "selected": "所选模型",
+                "folder": "此文件夹"
+            },
             "skipMetadataRefresh": "跳过所选模型的元数据刷新",
             "resumeMetadataRefresh": "恢复所选模型的元数据刷新",
             "setFavorite": "设为收藏",
@@ -1137,6 +1144,7 @@
             "copyRecipeSyntax": "复制配方语法",
             "sendToWorkflowAppend": "发送到工作流（追加）",
             "sendToWorkflowReplace": "发送到工作流（替换）",
+            "sendImageToWorkflow": "发送图片到工作流",
             "openExamples": "打开示例文件夹",
             "downloadExamples": "下载示例图片",
             "downloadMissingExamples": "下载缺失的",
@@ -1404,6 +1412,9 @@
             "sendRecipe": {
                 "missingId": "无法发送配方：缺少配方 ID",
                 "failed": "发送配方到工作流失败"
+            },
+            "sendImage": {
+                "missingImage": "无法发送图片：此配方没有预览图"
             },
             "viewLoras": {
                 "missingId": "无法查看 LoRA：缺少配方 ID",
@@ -1707,6 +1718,11 @@
         "scanFolder": "扫描此文件夹",
         "scanFolderResult": {
             "missing": "该文件夹在磁盘上已不存在，请刷新侧边栏后重试。"
+        },
+        "applyFilenameTemplate": "将文件名模板应用到此文件夹",
+        "applyFilenameTemplateResult": {
+            "missing": "该文件夹在磁盘上已不存在，请刷新侧边栏后重试。",
+            "unsupported": "此页面不支持文件名模板。"
         }
     },
     "statistics": {
@@ -1821,6 +1837,54 @@
         }
     },
     "modals": {
+        "autoOrganizePreview": {
+            "title": "预览自动整理",
+            "scopeSelected": "所选模型",
+            "scopeAll": "所有模型",
+            "scope": "范围：{scope} · {count} 个模型",
+            "previewNotice": "仅供预览。尚未移动任何文件，也未清理任何目录。",
+            "emptyPreview": "此预览没有可用的模型。",
+            "alreadyOrganized": "所有模型都已在正确的位置。",
+            "loadingTitle": "正在计算预览...",
+            "loadingMessage": "不会更改任何文件。",
+            "previewFailed": "预览失败",
+            "retry": "重试",
+            "statWillMove": "待移动",
+            "statSkipped": "已跳过",
+            "statIssues": "问题",
+            "issuesWarning": "预计有 {count} 个模型会失败；其余模型仍会被处理。",
+            "detailsLabel": "预览详情",
+            "movesTab": "移动（{count}）",
+            "skippedTab": "已跳过（{count}）",
+            "issuesTab": "问题（{count}）",
+            "searchPlaceholder": "搜索模型或路径...",
+            "from": "从",
+            "to": "到",
+            "location": "位置",
+            "organizingWith": "整理方式：",
+            "flatStructureRule": "扁平结构（库根目录）",
+            "emptyMoves": "没有需要移动的模型。",
+            "emptySkipped": "没有模型会被跳过。",
+            "emptyIssues": "没有问题需要检查。",
+            "emptySearch": "没有与搜索匹配的结果。",
+            "replanNote": "执行时会根据模型库的最新状态重新计算，因此实际结果可能与此预览不同。",
+            "copyReport": "复制报告",
+            "refresh": "刷新预览",
+            "apply": "整理（{count}）",
+            "noMoves": "没有可应用的移动",
+            "pageStatus": "第 {from}–{to} 项，共 {total} 项",
+            "reasons": {
+                "already_organized": "已整理",
+                "no_file_path": "没有文件路径",
+                "outside_roots": "库根目录之外",
+                "missing_metadata": "缺少元数据",
+                "path_too_long": "目标路径过长",
+                "target_exists": "目标已存在",
+                "planned_collision": "计划移动冲突",
+                "move_failed": "移动失败",
+                "error": "错误"
+            }
+        },
         "exclude": {
             "confirm": "排除"
         },
@@ -1963,6 +2027,16 @@
         "filenameTemplateConfirm": {
             "titleApply": "将文件名模板应用到库？",
             "titleRevert": "恢复原始文件名？",
+            "titleApplySelected": "重命名所选文件？",
+            "titleApplyFolder": "重命名此文件夹中的文件？",
+            "titleRevertSelected": "恢复所选文件的原始文件名？",
+            "titleRevertFolder": "恢复此文件夹中的原始文件名？",
+            "messageApplySelected": "{total} 个所选文件中有 {success} 个将按文件名模板重命名。{skipped} 个已符合或会被跳过；{failures} 个无法重命名。这会改变 ComfyUI 读取的相对路径；原始文件名会保留在每个模型的元数据中。",
+            "messageApplyFolder": "此文件夹（含子文件夹）中的 {total} 个文件里有 {success} 个将按文件名模板重命名。{skipped} 个已符合或会被跳过；{failures} 个无法重命名。这会改变 ComfyUI 读取的相对路径；原始文件名会保留在每个模型的元数据中。",
+            "messageRevertSelected": "未设置文件名模板，因此将改为恢复已记录的原始文件名。{total} 个所选文件中有 {success} 个将恢复原名；{skipped} 个没有原始记录或已符合；{failures} 个无法重命名。",
+            "messageRevertFolder": "未设置文件名模板，因此将改为恢复已记录的原始文件名。此文件夹（含子文件夹）中的 {total} 个文件里有 {success} 个将恢复原名；{skipped} 个没有原始记录或已符合；{failures} 个无法重命名。",
+            "renameCountButton": "重命名 {count} 个文件",
+            "restoreCountButton": "恢复 {count} 个文件名",
             "revertButton": "恢复原始文件名"
         },
         "sidecarMigrationConfirm": {
@@ -2163,7 +2237,35 @@
                 "aboutThisVersion": "关于此版本",
                 "baseModelSearchPlaceholder": "搜索基础模型...",
                 "baseModelSuggested": "推荐",
-                "baseModelNoMatch": "没有匹配的基础模型"
+                "baseModelNoMatch": "没有匹配的基础模型",
+                "creator": "创作者",
+                "creatorAdd": "添加创作者",
+                "creatorEdit": "编辑创作者",
+                "creatorSearchPlaceholder": "搜索创作者或输入新名称...",
+                "creatorLibraryHeader": "模型库中的创作者",
+                "creatorMatchingHeader": "匹配的创作者",
+                "creatorLibraryCount": "模型库中 {count} 个",
+                "creatorCurrent": "当前：{name}",
+                "creatorCreate": "创建“{name}”",
+                "creatorCreateAnnounce": "按回车键创建 {name}。",
+                "creatorNew": "新创作者",
+                "creatorNoMatch": "没有匹配“{name}”的现有创作者",
+                "creatorEmptyLibrary": "模型库中还没有创作者。输入名称以添加第一个。",
+                "creatorModelCount": "{count} 个模型",
+                "creatorModelCountOne": "{count} 个模型",
+                "creatorMatchCount": "{count} 个匹配",
+                "creatorMatchCountOne": "{count} 个匹配",
+                "creatorShowing": "显示 {shown}/{total} —— 继续输入以缩小范围",
+                "creatorRemove": "移除创作者",
+                "creatorManual": "手动",
+                "creatorManualHint": "手动添加。元数据刷新不会覆盖。",
+                "creatorSaved": "创作者已更新",
+                "creatorRemoved": "创作者已移除",
+                "creatorSaveFailed": "无法更新创作者，请重试。",
+                "creatorLoadFailed": "无法加载创作者。你仍可以输入新名称。",
+                "creatorTooLong": "创作者名称过长（最多 64 个字符）",
+                "creatorLoading": "正在加载创作者...",
+                "creatorKeyboardHint": "↑↓ 导航 · ↵ 选择 · esc 取消"
             },
             "notes": {
                 "saved": "备注保存成功",
@@ -2211,6 +2313,7 @@
             "description": {
                 "noDescription": "暂无模型描述",
                 "failedToLoad": "加载模型描述失败",
+                "offline": "描述与模型文件存储在一起，而该文件位于离线磁盘上。请重新连接磁盘以读取描述。",
                 "editTitle": "编辑模型描述",
                 "validation": {
                     "cannotBeEmpty": "描述不能为空"
@@ -2243,6 +2346,10 @@
                 "noReLicense": "需要相同权限",
                 "restrictionsLabel": "许可证限制"
             },
+            "notices": {
+                "offline": "存放此模型的磁盘处于离线状态。当前显示缓存信息——重新连接磁盘之前，文件操作和编辑不可用。",
+                "partial": "无法读取模型元数据文件。当前显示缓存信息——描述、示例图片和创作者头像可能不可用。"
+            },
             "loading": {
                 "exampleImages": "正在加载示例图片...",
                 "description": "正在加载模型描述...",
@@ -2274,7 +2381,8 @@
                 "nsfwX": "X 级内容",
                 "nsfwXxx": "XXX 级内容",
                 "layoutGallery": "画廊视图",
-                "layoutList": "列表视图"
+                "layoutList": "列表视图",
+                "sendImage": "发送图片到工作流"
             },
             "versions": {
                 "heading": "模型版本",
@@ -2554,6 +2662,12 @@
             "embeddingFailed": "添加 Embedding 失败",
             "promptSent": "提示词已发送到工作流",
             "promptFailed": "提示词发送失败",
+            "imageSourceMissing": "未提供图片来源",
+            "noImageTargets": "工作流中没有兼容的图片目标节点。\n在 ComfyUI 中右键 Load Image 节点 → Mark as → Send Image Target",
+            "imageSent": "图片已发送到工作流",
+            "imageSendFailed": "发送图片到工作流失败：{message}",
+            "imageSending": "正在发送图片到工作流...",
+            "imageDownloading": "正在下载图片并发送到工作流...",
             "nodeTypeExcluded": "节点类型 \"{type}\" 已从发送目标中排除"
         },
         "nodeSelector": {
@@ -2561,8 +2675,10 @@
             "lora": "LoRA",
             "embedding": "Embedding",
             "prompt": "提示词",
+            "image": "图片",
             "replace": "替换",
             "append": "追加",
+            "send": "发送",
             "selectTargetNode": "选择目标节点",
             "sendToAll": "全部发送",
             "excludeNodeType": "不再建议此节点类型"
@@ -2585,12 +2701,20 @@
         "title": "帮助与教程",
         "tabs": {
             "gettingStarted": "新手入门",
-            "updateVlogs": "更新日志",
+            "updates": "更新",
             "documentation": "文档",
             "shortcuts": "快捷键"
         },
         "gettingStarted": {
             "title": "LoRA 管理器新手入门",
+            "stepsTitle": "第一步",
+            "steps": {
+                "configure": "配置你的模型文件夹；如果计划下载模型，请添加 CivitAI API 密钥。",
+                "find": "通过浏览文件夹或搜索名称、标签和触发词来查找模型。",
+                "send": "使用“发送到 ComfyUI”，或将 LoRA 语法复制到兼容的 LoRA Manager 节点。",
+                "refresh": "在 LoRA Manager 之外更改文件后使用“刷新”；仅在缓存不一致时重建缓存。"
+            },
+            "readGuide": "打开新手入门指南",
             "replayTutorial": "重播教程"
         },
         "shortcuts": {
@@ -2615,7 +2739,6 @@
                 "closeModal": "关闭弹窗 / 面板",
                 "openShortcuts": "打开本快捷键面板",
                 "refresh": "刷新模型列表",
-                "fetchMetadata": "从 CivitAI 获取元数据（仅模型页面）",
                 "downloadModel": "下载模型（仅模型页面）",
                 "toggleBulkMode": "切换批量模式",
                 "selectAll": "全选所有可见模型",
@@ -2637,17 +2760,26 @@
             "title": "最新更新",
             "watchOnYouTube": "在 YouTube 上观看",
             "playlistTitle": "LoRA 管理器更新播放列表",
-            "playlistDescription": "观看所有更新视频，了解最新功能和改进。"
+            "playlistDescription": "观看所有更新视频，了解最新功能和改进。",
+            "releaseNotes": "在 GitHub 上阅读发布说明"
         },
         "documentation": {
             "title": "文档",
-            "general": "通用",
+            "startSupport": "开始与支持",
+            "workingWithAssets": "使用资源",
+            "integrationConfiguration": "集成与配置",
+            "gettingStarted": "新手入门",
+            "faq": "常见问题",
             "troubleshooting": "故障排查",
-            "modelManagement": "模型管理",
+            "modelLibrary": "模型库",
+            "downloadsOrganization": "下载与整理模型",
             "recipes": "配方",
-            "settings": "设置与配置",
-            "extensions": "扩展",
-            "newBadge": "新"
+            "workflowLibrary": "工作流库",
+            "comfyuiIntegration": "ComfyUI 集成",
+            "configuration": "配置",
+            "loraSyntax": "LoRA 语法与重复文件名",
+            "browserExtension": "LM Civitai 扩展",
+            "browseAll": "浏览所有文档"
         },
         "newContentBadge": "新"
     },
@@ -2777,6 +2909,8 @@
             "autoOrganizeProgressUnavailable": "自动整理完成：已移动 {success} 个，{failures} 个失败，共 {total} 个模型；实时进度不可用",
             "autoOrganizeFailed": "自动整理失败：{error}",
             "filenameTemplateSuccess": "文件名模板已成功应用，共 {count} 个 {type}",
+            "filenameTemplateScopedSuccess": "已重命名 {count} 个文件",
+            "filenameTemplateNothingToRename": "没有可重命名的文件：范围内的文件都已符合模板，或没有可恢复的原始文件名",
             "filenameTemplatePartialSuccess": "文件名模板应用完成：已重命名 {success} 个，{failures} 个失败，共 {total} 个模型",
             "filenameTemplateFailed": "应用文件名模板失败：{error}",
             "noModelsSelected": "未选中模型"

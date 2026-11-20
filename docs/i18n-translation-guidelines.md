@@ -305,6 +305,13 @@ Locales: `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `fr`, `de`, `es`, `ru`, `he` (RTL).
 > are now translated, keeping each locale's pace words and unit notation; 1.5 uses the
 > locale's decimal separator (1,5 in de/es/fr/ru, 1.5 elsewhere).
 >
+> **Status (2026-11, card preview cycling, interval slider):** the interval select was
+> replaced by a range slider (0.5–3s, 0.5s steps). Its value label is formatted with
+> `Intl.NumberFormat` (`style: "unit", unit: "second", unitDisplay: "narrow"`), so each
+> locale keeps its own unit notation automatically and the whole `cycleIntervalOptions.*`
+> group was deleted from `en.json` and all 9 locales — there are no replacement keys to
+> translate.
+>
 > **Status (2026-11, card preview cycling, hover-zone revision):** cycling now arms only
 > from the bare preview area — hovering the card header or footer never starts it — and
 > the activation delay dropped from 1.5s to 0.8s. `settings.cardPreview.cycleOnHoverHelp`
@@ -319,6 +326,34 @@ Locales: `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `fr`, `de`, `es`, `ru`, `he` (RTL).
 > Configuración / Настройки / הגדרות) and "Node" the established node-selector rendering
 > (节点 / 節點 / ノード / 노드 / nœud / Knoten / nodo / узел / צומת). All 9 locales are
 > translated, so no `[TODO: Translate]` placeholder remains.
+
+> **Status (2026-11, unsorted fallback folder):** the Priority Tags panel gained a
+> default-off toggle plus a folder-name field (`settings.priorityTags.unsortedFallback.*`,
+> 5 keys) that files models matching no priority tag under one folder instead of a folder
+> built from `{first_tag}`. The English copy was reworded in the same pass: the label no
+> longer hardcodes "Unsorted" (the folder name is configurable) and the
+> "canonical" / "usable tags" jargon was dropped. All 9 locales are translated
+> (terminology in §2, "Unsorted fallback folder feature"), so no
+> `[TODO: Translate]` placeholder remains.
+
+> **Status (2026-11, scoped filename template apply):** the Filename Templates
+> feature can now be applied to a bulk selection or to a sidebar folder (recursively),
+> after a backend dry run reports the real counts; the bulk menu label, the folder
+> context-menu entry and the confirm dialog added 18 keys across
+> `loras.bulkOperations.applyFilenameTemplate` / `.filenameTemplateScope.*`,
+> `modals.filenameTemplateConfirm.*`, `sidebar.applyFilenameTemplate` /
+> `.applyFilenameTemplateResult.*` and `toast.loras.filenameTemplateScopedSuccess` /
+> `.filenameTemplateNothingToRename`. All 9 locales are translated (renderings in §2,
+> "Filename Templates feature"), so no placeholder remains from this feature.
+
+> **Status (2026-11, auto-organize preview):** the bulk auto-organize flow gained a dry-run
+> preview dialog (`modals.autoOrganizePreview.*`, 44 keys: the scope line, three stat cards,
+> the Moves / Skipped / Issues tabs with search and pagination, the organization-rule line,
+> and the nine skip-reason chips). It shipped as `[TODO: Translate]` in all 9 locales and is
+> now translated in the same pass (renderings in §2, "Auto-organize preview feature"). Two
+> source strings were fixed while translating: `loadingTitle` and `searchPlaceholder` used
+> U+2026 `…`, which violates R7, so `en.json` now uses ASCII `...` (the call-site fallbacks in
+> `AutoOrganizePreviewModal.js` moved with it). No `[TODO: Translate]` placeholder remains.
 
 ---
 
@@ -725,6 +760,32 @@ the **noun for arranging files**, matching each locale's existing
 
 zh-CN/zh-TW use 整理 ("tidying/arranging"), not 组织/組織 (an organization as a group).
 
+### Unsorted fallback folder feature (priority tag fallback)
+
+The Priority Tags panel (settings Organization tab) gained a default-off toggle that files
+models whose tags match no priority tag into one folder instead of a folder built from
+`{first_tag}`; enabling it reveals a **folder name** field (default `unsorted`).
+
+| Term | Rendering |
+|---|---|
+| match no priority tag | zh-CN 没有匹配到优先标签 · zh-TW 沒有符合優先標籤 · ja 優先タグに一致しない · ko 우선순위 태그와 일치하지 않는 · fr sans tag prioritaire · de ohne passenden Prioritäts-Tag · es sin etiqueta prioritaria · ru без совпадения с приоритетным тегом · he ללא התאמה לתגית עדיפות |
+| folder (name) | zh-CN 文件夹 / 文件夹名称 · zh-TW 資料夾 / 資料夾名稱 · ja フォルダ / フォルダ名 · ko 폴더 / 폴더 이름 · fr dossier / nom du dossier · de Ordner / Ordnername · es carpeta / nombre de la carpeta · ru папка / имя папки · he תיקייה / שם התיקייה |
+| organized again | zh-CN 重新整理 · zh-TW 重新整理 · ja 再整理 · ko 다시 정리 · fr réorganisé · de erneut organisiert · es se vuelva a organizar · ru организована заново · he יאורגן מחדש |
+
+- **The label must not name the folder.** The folder is user-configurable, so the copy says
+  "one folder" and lets the field supply the name; the first cut hardcoded 'Unsorted' and
+  read wrong as soon as the user renamed it.
+- **The two groups stay distinct**: models that *match no priority tag* go to the fallback
+  folder, while models *with no tags* keep their current handling (`no tags`). Every locale
+  keeps that second sentence — dropping it implies untagged models are moved too.
+- `{first_tag}` and `{base_model}/{first_tag}` appear verbatim (R2). The folder-name part of
+  the example is prose and is translated (`<文件夹名称>`, `<nom du dossier>`, …). Hebrew
+  avoids angle brackets around the Hebrew phrase and spells the example out
+  (`{base_model} ואחריו שם התיקייה`) so bidi does not mirror the brackets.
+- The field's placeholder is the literal default `unsorted` — a path value, not prose, so it
+  is never translated.
+- Register follows each file's norm: 你 (zh-CN), 您 (zh-TW), Sie (de), tú (es), вы (ru).
+
 ### Sidecar storage feature (centralized `.metadata.json` / preview storage)
 
 The Library settings tab hosts an optional mode that stores `.metadata.json` sidecars and
@@ -783,6 +844,14 @@ the locale's "moved" verb swapped for its "renamed" verb, and the toasts mirror 
 | Apply to Library Now (button) | zh-CN 立即应用到库 · zh-TW 立即套用至模型庫 · ja ライブラリに今すぐ適用 · ko 지금 라이브러리에 적용 · fr Appliquer à la bibliothèque maintenant · de Jetzt auf Bibliothek anwenden · es Aplicar a la biblioteca ahora · ru Применить к библиотеке сейчас · he החל על הספרייה כעת |
 | Restore original filenames (modal title / button) | zh-CN 恢复原始文件名？/ 恢复原始文件名 · zh-TW 要還原原始檔案名稱嗎？/ 還原原始檔案名稱 · ja 元のファイル名を復元しますか？/ 元のファイル名を復元 · ko 원본 파일명을 복원하시겠습니까? / 원본 파일명 복원 · fr Restaurer les noms de fichier d'origine ? / Restaurer les noms de fichier d'origine · de Ursprüngliche Dateinamen wiederherstellen? / Ursprüngliche Dateinamen wiederherstellen · es ¿Restaurar los nombres de archivo originales? / Restaurar nombres de archivo originales · ru Восстановить исходные имена файлов? / Восстановить исходные имена файлов · he לשחזר שמות קבצים מקוריים? / שחזר שמות קבצים מקוריים |
 | "renamed" (progress/toast counter) | zh-CN 已重命名 · zh-TW 已重新命名 · ja リネーム · ko 이름 변경 · fr renommés · de umbenannt · es renombrados · ru переименовано · he שונו שמותם |
+| the selection (scoped apply scope) | zh-CN 所选模型 · zh-TW 所選模型 · ja 選択中のモデル · ko 선택한 모델 · fr la sélection · de die Auswahl · es la selección · ru выбранным моделям · he הבחירה |
+| this folder (scoped apply scope) | zh-CN 此文件夹 · zh-TW 此資料夾 · ja このフォルダ · ko 이 폴더 · fr ce dossier · de diesen Ordner · es esta carpeta · ru этой папке · he התיקייה הזו |
+
+The two scope strings slot into the progress sentence `Applying filename template to {type}...`
+(ru `к {type}`, de `auf {type}`), so ru/de use the case that fits that preposition
+(выбранным моделям / этой папке, die Auswahl / diesen Ordner); the success toast
+(`toast.loras.filenameTemplateScopedSuccess`) deliberately carries only `{count}` so the
+scope never needs a second grammatical case.
 
 ### Chip reordering (model tags / trigger words)
 
@@ -965,17 +1034,17 @@ the *root*, never a property of the models inside it, which stay in the library.
 The manual Refresh dialog renders its status line from `common.scanProgress.*`. During the
 reconcile walk the backend does not know the real file count yet (counting *is* the walk), so
 the client shows the roots being walked plus a running count instead of a `processed/total`
-ratio: `Checking for changes... G:, Y: (12,345 files) | ~3 min remaining`. The bar covers
-0-50 % for the walk and 50-99 % for the new-file pass.
+ratio: `Checking for changes... G:, Y: (12,345 files)`. The ETA appears on a separate line
+below the bar. The bar covers 0-50 % for the walk and 50-99 % for the new-file pass.
 
 | Term | Rendering |
 |---|---|
 | `walkFiles` ("{count} files") | zh-CN {count} 个文件 · zh-TW {count} 個檔案 · ja {count} 件のファイル · ko 파일 {count}개 · fr {count} fichiers · de {count} Dateien · es {count} archivos · ru {count} файл(ов) · he {count} קבצים |
 
-`walkFiles` is a **fragment, not a sentence**: the root labels, the `(` `)`, the ` | ` before
-the ETA and the ETA text itself all come from `static/js/api/baseModelApi.js`, so no locale
-carries punctuation here (the ASCII parentheses match the sibling `stages.process_models`
-count, `(5/10)`). `{count}` is substituted with an already-formatted number
+`walkFiles` is a **fragment, not a sentence**: the root labels and the `(` `)` come from
+`static/js/api/baseModelApi.js`, so no locale carries punctuation here (the ASCII parentheses
+match the sibling `stages.process_models` count, `(5/10)`). The separate ETA element uses the
+existing localized ETA strings without adding a separator. `{count}` is substituted with an already-formatted number
 (`toLocaleString()`), so no locale adds its own digit grouping. "files" means the **model
 files the walk looked at**, not every file on disk — the noun mirrors each locale's
 `stages.count_models` rendering, and `ru` uses the `файл(ов)` form because the count ticks
@@ -1106,6 +1175,48 @@ word (`Verwaltung` / `gestion` / `gestión` / `управление` / `ניהו
   `workflows.bulk.noSelection` ("No workflows selected"). The Recipes page mirrors this with
   `recipes.filter.title` ("Filter Recipes") and `recipes.bulk.noSelection`, following the §4
   Recipe noun per locale (配方 / 配方 / レシピ / 레시피 / Recipe / Rezept / receta / рецепт / מתכון).
+
+### Auto-organize preview feature (dry-run dialog)
+
+The bulk auto-organize flow can preview a run before anything moves: a scope line
+(`{scope} · {count} models`), Will move / Skipped / Issues stat cards, one tab per list (Moves,
+Skipped, Issues) with search and `{from}–{to} of {total}` pagination, the organization rule
+(path template or flat structure) and a footnote saying execution re-plans from the library's
+current state. The dialog borrows its vocabulary instead of introducing new nouns: "Skipped"
+from `modals.sidecarMigrationResult.statSkipped`, "Copy Report" from
+`modals.rematchSummary.copyReport`, "Location" from `modals.model.metadata.location`, "Flat
+Structure" from `settings.downloadPathTemplates.templateOptions.flatStructure`, and
+auto-organize from `settings.sections.autoOrganize` / `loras.bulkOperations.autoOrganizeProgress`.
+
+| Term | Rendering |
+|---|---|
+| `statWillMove` ("Will move") | zh-CN 待移动 · zh-TW 待移動 · ja 移動予定 · ko 이동 예정 · fr À déplacer · de Zu verschieben · es Por mover · ru Будет перемещено · he יועברו |
+| `statIssues` ("Issues") | zh-CN 问题 · zh-TW 問題 · ja 問題 · ko 문제 · fr Problèmes · de Probleme · es Problemas · ru Проблемы · he בעיות |
+| `movesTab` ("Moves") | zh-CN 移动 · zh-TW 移動 · ja 移動 · ko 이동 · fr Déplacements · de Verschiebungen · es Movimientos · ru Перемещения · he העברות |
+| "planned move collision" (reason chip) | zh-CN 计划移动冲突 · zh-TW 計畫移動衝突 · ja 移動計画の衝突 · ko 이동 계획 충돌 · fr Collision de déplacements prévus · de Kollision geplanter Verschiebungen · es Colisión de movimientos previstos · ru Конфликт запланированных перемещений · he התנגשות בהעברות מתוכננות |
+| "outside library roots" (reason chip) | zh-CN 库根目录之外 · zh-TW 模型庫根目錄之外 · ja ライブラリルート外 · ko 라이브러리 루트 밖 · fr En dehors des racines de la bibliothèque · de Außerhalb der Bibliotheks-Stammverzeichnisse · es Fuera de las raíces de la biblioteca · ru Вне корней библиотеки · he מחוץ לשורשי הספרייה |
+
+- The nine `reasons.*` chips are **fragments, not sentences**: they sit next to the model name
+  in a small badge, so no locale adds a trailing period and each keeps the source's short
+  phrasing (`already_organized` reuses the locale's own "organized" verb).
+- `pageStatus` keeps the source's en dash (`{from}–{to} of {total}`) but the locale's own "N of
+  M" shape: zh `第 {from}–{to} 项，共 {total} 项`, zh-TW `第 … 項，共 … 項`,
+  ja `{total} 件中 {from}–{to} 件`, ko `전체 {total}개 중 {from}–{to}번째`, fr `… sur …`,
+  de `… von …`, es `… de …`, ru `… из …`, he `… מתוך …`.
+- `scope` keeps the middle dot `·` verbatim; its label is the locale's word for the range of
+  affected models (zh-CN 范围 · zh-TW 範圍 · ja 対象 · ko 범위 · fr Périmètre · de Umfang ·
+  es Alcance · ru Область · he היקף), and the two values it can receive are the locale's
+  "selected models" / "all models" (`scopeSelected` / `scopeAll`, mirroring
+  `modals.rematchSummary.scope_bulk` / `.scope_global`).
+- "library root" composes each locale's existing library + root nouns (zh-CN 库根目录 ·
+  zh-TW 模型庫根目錄 · ja ライブラリルート · ko 라이브러리 루트 · fr racine de la bibliothèque ·
+  de Bibliotheks-Stammverzeichnis · es raíz de la biblioteca · ru корень библиотеки ·
+  he שורש הספרייה). German keeps the hyphenated `Stammverzeichnis` compound used by
+  `sidebar.modelRoot`; do not substitute a bare "Wurzel".
+- `apply` is the locale's plain organize verb plus the count (zh 整理 · ja 整理 · ko 정리 ·
+  fr Organiser · de Organisieren · es Organizar · ru Организовать · he ארגן); the disabled
+  `noMoves` label negates the same verb. `copyReport` and `retry` stay byte-identical to their
+  sibling keys in `modals.rematchSummary` / `initialization.error`.
 
 ---
 

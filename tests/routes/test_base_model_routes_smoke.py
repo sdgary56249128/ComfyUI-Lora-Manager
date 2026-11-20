@@ -759,7 +759,11 @@ def test_auto_organize_route_emits_progress(
     mock_service, monkeypatch: pytest.MonkeyPatch
 ):
     async def fake_auto_organize(
-        self, file_paths=None, progress_callback=None, exclusion_patterns=None
+        self,
+        file_paths=None,
+        progress_callback=None,
+        exclusion_patterns=None,
+        dry_run=False,
     ):
         result = AutoOrganizeResult()
         result.total = 1
@@ -803,6 +807,245 @@ def test_auto_organize_route_emits_progress(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize(
+    "request_kwargs",
+    [
+        {"method": "post", "json": {"dry_run": True}},
+        {"method": "get", "params": {"dry_run": "true"}},
+    ],
+)
+def test_auto_organize_dry_run_route_reports_plan_without_progress(
+    mock_service, monkeypatch: pytest.MonkeyPatch, request_kwargs
+):
+    calls = []
+
+    async def fake_auto_organize(
+        self,
+        file_paths=None,
+        progress_callback=None,
+        exclusion_patterns=None,
+        dry_run=False,
+    ):
+        calls.append({"dry_run": dry_run, "progress_callback": progress_callback})
+        result = AutoOrganizeResult()
+        result.dry_run = dry_run
+        result.total = 1
+        result.success_count = 1
+        result.planned_moves = [{"model": "m", "from": "/a/m.st", "to": "/b/m.st"}]
+        return result
+
+    monkeypatch.setattr(
+        model_file_service.ModelFileService,
+        "auto_organize_models",
+        fake_auto_organize,
+    )
+
+    async def scenario():
+        client = await create_test_client(mock_service)
+        try:
+            kwargs = dict(request_kwargs)
+            method = kwargs.pop("method")
+            response = await getattr(client, method)(
+                "/api/lm/test-models/auto-organize", **kwargs
+            )
+            payload = await response.json()
+
+            assert response.status == 200
+            assert payload["dry_run"] is True
+            assert payload["planned_moves"][0]["to"] == "/b/m.st"
+            assert calls == [{"dry_run": True, "progress_callback": None}]
+            assert ws_manager.get_auto_organize_progress() is None
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_auto_organize_dry_run_does_not_broadcast_models_changed(
+    mock_service, monkeypatch: pytest.MonkeyPatch
+):
+    from py.routes.handlers import model_handlers
+
+    broadcasts = []
+    monkeypatch.setattr(
+        model_handlers, "_broadcast_models_changed", lambda: broadcasts.append(1)
+    )
+
+    async def fake_auto_organize(self, dry_run=False, **_kwargs):
+        result = AutoOrganizeResult()
+        result.dry_run = dry_run
+        return result
+
+    monkeypatch.setattr(
+        model_file_service.ModelFileService,
+        "auto_organize_models",
+        fake_auto_organize,
+    )
+
+    async def scenario():
+        client = await create_test_client(mock_service)
+        try:
+            response = await client.post(
+                "/api/lm/test-models/auto-organize", json={"dry_run": True}
+            )
+            assert response.status == 200
+            assert broadcasts == []
+
+            response = await client.post("/api/lm/test-models/auto-organize")
+            assert response.status == 200
+            assert broadcasts == [1]
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_auto_organize_dry_run_error_does_not_broadcast_progress(
+    mock_service, monkeypatch: pytest.MonkeyPatch
+):
+    async def failing_auto_organize(self, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(
+        model_file_service.ModelFileService,
+        "auto_organize_models",
+        failing_auto_organize,
+    )
+
+    async def scenario():
+        client = await create_test_client(mock_service)
+        try:
+            response = await client.post(
+                "/api/lm/test-models/auto-organize", json={"dry_run": True}
+            )
+            payload = await response.json()
+
+            assert response.status == 500
+            assert payload == {"success": False, "error": "boom"}
+            assert ws_manager.get_auto_organize_progress() is None
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("request_kwargs", "expected"),
+    [
+        ({"method": "post", "json": {"dry_run": "false"}}, False),
+        ({"method": "post", "json": {"dry_run": 0}}, False),
+        ({"method": "post", "json": {"dry_run": "true"}}, True),
+        ({"method": "get", "params": {"dry_run": "0"}}, False),
+        ({"method": "get", "params": {"dry_run": "1"}}, True),
+    ],
+)
+def test_auto_organize_parses_dry_run_flag_strictly(
+    mock_service, monkeypatch: pytest.MonkeyPatch, request_kwargs, expected
+):
+    seen = []
+
+    async def fake_auto_organize(self, dry_run=False, **_kwargs):
+        seen.append(dry_run)
+        result = AutoOrganizeResult()
+        result.dry_run = dry_run
+        return result
+
+    monkeypatch.setattr(
+        model_file_service.ModelFileService,
+        "auto_organize_models",
+        fake_auto_organize,
+    )
+
+    async def scenario():
+        client = await create_test_client(mock_service)
+        try:
+            kwargs = dict(request_kwargs)
+            method = kwargs.pop("method")
+            response = await getattr(client, method)(
+                "/api/lm/test-models/auto-organize", **kwargs
+            )
+            assert response.status == 200
+            assert seen == [expected]
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("request_kwargs", "expected"),
+    [
+        # GET-only clients (the browser extension convention) scope with
+        # repeated query params; POST keeps the body form.
+        ({"method": "get", "params": [("dry_run", "true"), ("file_paths", "/a.st"), ("file_paths", "/b.st")]}, ["/a.st", "/b.st"]),
+        ({"method": "get", "params": [("file_paths", "/a.st")]}, ["/a.st"]),
+        ({"method": "get"}, None),
+        ({"method": "post", "json": {"file_paths": ["/c.st"]}}, ["/c.st"]),
+    ],
+)
+def test_auto_organize_scopes_file_paths_from_body_or_query(
+    mock_service, monkeypatch: pytest.MonkeyPatch, request_kwargs, expected
+):
+    calls = []
+
+    async def fake_auto_organize(self, file_paths=None, dry_run=False, **_kwargs):
+        calls.append({"file_paths": file_paths, "dry_run": dry_run})
+        result = AutoOrganizeResult()
+        result.dry_run = dry_run
+        return result
+
+    monkeypatch.setattr(
+        model_file_service.ModelFileService,
+        "auto_organize_models",
+        fake_auto_organize,
+    )
+
+    async def scenario():
+        client = await create_test_client(mock_service)
+        try:
+            kwargs = dict(request_kwargs)
+            method = kwargs.pop("method")
+            response = await getattr(client, method)(
+                "/api/lm/test-models/auto-organize", **kwargs
+            )
+            assert response.status == 200
+            assert calls[0]["file_paths"] == expected
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_auto_organize_post_body_file_paths_win_over_query(
+    mock_service, monkeypatch: pytest.MonkeyPatch
+):
+    calls = []
+
+    async def fake_auto_organize(self, file_paths=None, **_kwargs):
+        calls.append(file_paths)
+        return AutoOrganizeResult()
+
+    monkeypatch.setattr(
+        model_file_service.ModelFileService,
+        "auto_organize_models",
+        fake_auto_organize,
+    )
+
+    async def scenario():
+        client = await create_test_client(mock_service)
+        try:
+            response = await client.post(
+                "/api/lm/test-models/auto-organize?file_paths=/query.st",
+                json={"file_paths": ["/body.st"]},
+            )
+            assert response.status == 200
+            assert calls == [["/body.st"]]
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
 def test_auto_organize_conflict_when_running(mock_service):
     async def scenario():
         client = await create_test_client(mock_service)
@@ -828,7 +1071,9 @@ def test_auto_organize_conflict_when_running(mock_service):
 def test_apply_filename_template_route_emits_progress(
     mock_service, monkeypatch: pytest.MonkeyPatch
 ):
-    async def fake_execute(self, file_paths=None, progress_callback=None):
+    async def fake_execute(
+        self, file_paths=None, folder_paths=None, dry_run=False, progress_callback=None
+    ):
         result = AutoOrganizeResult()
         result.total = 1
         result.processed = 1
@@ -874,7 +1119,9 @@ def test_apply_filename_template_get_parses_query_file_paths(
 ):
     captured = {}
 
-    async def fake_execute(self, file_paths=None, progress_callback=None):
+    async def fake_execute(
+        self, file_paths=None, folder_paths=None, dry_run=False, progress_callback=None
+    ):
         captured["file_paths"] = file_paths
         result = AutoOrganizeResult()
         result.operation_type = "filename_template"
@@ -897,6 +1144,159 @@ def test_apply_filename_template_get_parses_query_file_paths(
                 "/tmp/a.safetensors",
                 "/tmp/b.safetensors",
             ]
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("request_kwargs", "expected_folder_paths"),
+    [
+        (
+            {
+                "method": "post",
+                "json": {"dry_run": True, "folder_paths": ["/library/foo"]},
+            },
+            ["/library/foo"],
+        ),
+        (
+            {
+                "method": "get",
+                "params": {
+                    "dry_run": "true",
+                    "folder_paths": "/library/foo, /library/bar",
+                },
+            },
+            ["/library/foo", "/library/bar"],
+        ),
+    ],
+)
+def test_apply_filename_template_dry_run_reports_plan_without_progress(
+    mock_service,
+    monkeypatch: pytest.MonkeyPatch,
+    request_kwargs,
+    expected_folder_paths,
+):
+    calls = []
+
+    async def fake_execute(
+        self, file_paths=None, folder_paths=None, dry_run=False, progress_callback=None
+    ):
+        calls.append(
+            {
+                "file_paths": file_paths,
+                "folder_paths": folder_paths,
+                "dry_run": dry_run,
+                "progress_callback": progress_callback,
+            }
+        )
+        result = AutoOrganizeResult()
+        result.dry_run = dry_run
+        result.operation_type = "filename_template"
+        result.total = 1
+        result.success_count = 1
+        result.planned_moves = [
+            {
+                "model": "m",
+                "from": "/library/foo/abc123.safetensors",
+                "to": "/library/foo/Model.safetensors",
+            }
+        ]
+        return result
+
+    monkeypatch.setattr(FilenameTemplateUseCase, "execute", fake_execute)
+
+    async def scenario():
+        client = await create_test_client(mock_service)
+        try:
+            kwargs = dict(request_kwargs)
+            method = kwargs.pop("method")
+            response = await getattr(client, method)(
+                "/api/lm/test-models/apply-filename-template", **kwargs
+            )
+            payload = await response.json()
+
+            assert response.status == 200
+            assert payload["dry_run"] is True
+            assert payload["planned_moves"][0]["to"] == "/library/foo/Model.safetensors"
+            assert calls == [
+                {
+                    "file_paths": None,
+                    "folder_paths": expected_folder_paths,
+                    "dry_run": True,
+                    "progress_callback": None,
+                }
+            ]
+            assert ws_manager.get_filename_template_progress() is None
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_apply_filename_template_dry_run_does_not_broadcast_models_changed(
+    mock_service, monkeypatch: pytest.MonkeyPatch
+):
+    from py.routes.handlers import model_handlers
+
+    broadcasts = []
+    monkeypatch.setattr(
+        model_handlers, "_broadcast_models_changed", lambda: broadcasts.append(1)
+    )
+
+    async def fake_execute(self, dry_run=False, **_kwargs):
+        result = AutoOrganizeResult()
+        result.dry_run = dry_run
+        result.operation_type = "filename_template"
+        return result
+
+    monkeypatch.setattr(FilenameTemplateUseCase, "execute", fake_execute)
+
+    async def scenario():
+        client = await create_test_client(mock_service)
+        try:
+            response = await client.post(
+                "/api/lm/test-models/apply-filename-template", json={"dry_run": True}
+            )
+            assert response.status == 200
+            assert broadcasts == []
+
+            response = await client.post(
+                "/api/lm/test-models/apply-filename-template",
+                json={"file_paths": ["/tmp/a.safetensors"]},
+            )
+            assert response.status == 200
+            assert broadcasts == [1]
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_apply_filename_template_rejects_folder_outside_roots(
+    mock_service, monkeypatch: pytest.MonkeyPatch
+):
+    async def failing_execute(self, **_kwargs):
+        raise ValueError("Folder path '/elsewhere' is outside configured library directories")
+
+    monkeypatch.setattr(FilenameTemplateUseCase, "execute", failing_execute)
+
+    async def scenario():
+        client = await create_test_client(mock_service)
+        try:
+            response = await client.post(
+                "/api/lm/test-models/apply-filename-template",
+                json={"folder_paths": ["/elsewhere"]},
+            )
+            payload = await response.json()
+
+            assert response.status == 400
+            assert payload == {
+                "success": False,
+                "error": "Folder path '/elsewhere' is outside configured library directories",
+            }
+            assert ws_manager.get_filename_template_progress() is None
         finally:
             await client.close()
 

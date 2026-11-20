@@ -535,10 +535,19 @@ export class BaseModelApiClient {
         const etaTracker = createScanEtaTracker();
         let ws = null;
         let lastProgressStage = null;
+        let lastProgressValue = 0;
 
         const handleScanProgress = (data) => {
-            if (typeof data.progress === 'number') {
-                state.loadingManager.setProgress(data.progress);
+            const hasProgress = Number.isFinite(data.progress);
+            if (hasProgress && data.status === 'processing') {
+                state.loadingManager.setIndeterminate(false);
+            }
+            if (hasProgress) {
+                const progress = Math.min(100, Math.max(0, data.progress));
+                lastProgressValue = Math.max(lastProgressValue, progress);
+                state.loadingManager.setProgress(lastProgressValue, {
+                    showPercent: data.status === 'processing',
+                });
             }
             // The per-file rate of one stage says nothing about the next one:
             // the walk phase counts files while the new-file pass processes
@@ -552,6 +561,7 @@ export class BaseModelApiClient {
                 { total: data.total },
                 data.stage || ''
             );
+            let etaText = '';
             if (data.status === 'processing' && data.stage === 'reconcile_scan') {
                 // Walk phase: the real file count is only known once the walk
                 // finishes, so report the files checked so far and the roots
@@ -570,26 +580,21 @@ export class BaseModelApiClient {
                     statusText += roots.length
                         ? ` ${roots.join(', ')} (${filesText})`
                         : ` (${filesText})`;
-                    const etaText = etaTracker.update(data.processed, data.total);
-                    if (etaText) {
-                        statusText += ` | ${etaText}`;
-                    }
+                    etaText = etaTracker.update(data.processed, data.total) || '';
                 }
             } else if (data.status === 'processing' && data.total > 0) {
                 statusText += ` (${data.processed}/${data.total})`;
                 if (data.current_name) {
                     statusText += ` ${data.current_name}`;
                 }
-                const etaText = etaTracker.update(data.processed, data.total);
-                if (etaText) {
-                    statusText += ` | ${etaText}`;
-                }
+                etaText = etaTracker.update(data.processed, data.total) || '';
             }
-            state.loadingManager.setStatus(statusText);
+            state.loadingManager.setStatus(statusText, etaText);
         };
 
         try {
             state.loadingManager.show(initialMessage, 0);
+            state.loadingManager.setIndeterminate(true);
             state.loadingManager.showCancelButton(() => {
                 this.cancelTask();
                 abortController.abort();
@@ -2240,6 +2245,20 @@ export class BaseModelApiClient {
     }
 
     async fetchModelMetadata(filePath) {
+        const result = await this.fetchModelMetadataWithStatus(filePath);
+        return result.metadata;
+    }
+
+    /**
+     * Fetch the full CivitAI metadata together with its provenance.
+     *
+     * The backend degrades to the cached payload when `.metadata.json` cannot
+     * be read (offline drive, unmounted share, missing sidecar), so callers
+     * that render a full view need to know whether what they got is complete:
+     *
+     * @returns {Promise<{metadata: Object, partial: boolean, offline: boolean}>}
+     */
+    async fetchModelMetadataWithStatus(filePath) {
         try {
             const params = new URLSearchParams({ file_path: filePath });
             const response = await fetch(`${this.apiConfig.endpoints.metadata}?${params}`);
@@ -2251,7 +2270,11 @@ export class BaseModelApiClient {
             const data = await response.json();
 
             if (data.success) {
-                return data.metadata;
+                return {
+                    metadata: data.metadata || {},
+                    partial: Boolean(data.partial),
+                    offline: Boolean(data.offline),
+                };
             } else {
                 throw new Error(data.error || `No metadata found for ${this.apiConfig.config.singularName}`);
             }
@@ -2281,6 +2304,39 @@ export class BaseModelApiClient {
             console.error(`Error fetching ${this.apiConfig.config.singularName} description:`, error);
             throw error;
         }
+    }
+
+    buildAutoOrganizeRequestBody(filePaths = null, dryRun = false) {
+        const requestBody = { dry_run: dryRun };
+        const exclusionPatterns = (state.global.settings.auto_organize_exclusions || [])
+            .filter(pattern => typeof pattern === 'string' && pattern.trim())
+            .map(pattern => pattern.trim());
+
+        if (filePaths) {
+            requestBody.file_paths = filePaths;
+        }
+        if (exclusionPatterns.length > 0) {
+            requestBody.exclusion_patterns = exclusionPatterns;
+        }
+        return requestBody;
+    }
+
+    /**
+     * Preview auto-organize without opening a progress socket or changing files.
+     * @param {Array} filePaths - Optional array of file paths to preview.
+     * @returns {Promise<Object>} The complete dry-run plan and summary.
+     */
+    async previewAutoOrganizeModels(filePaths = null) {
+        const response = await fetch(this.apiConfig.endpoints.autoOrganize, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(this.buildAutoOrganizeRequestBody(filePaths, true)),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(result.error || 'Failed to preview auto-organize operation');
+        }
+        return result;
     }
 
     /**
@@ -2366,22 +2422,10 @@ export class BaseModelApiClient {
 
                 // Start the auto-organize operation
                 const endpoint = this.apiConfig.endpoints.autoOrganize;
-                const exclusionPatterns = (state.global.settings.auto_organize_exclusions || [])
-                    .filter(pattern => typeof pattern === 'string' && pattern.trim())
-                    .map(pattern => pattern.trim());
-
-                const requestBody = {};
-                if (filePaths) {
-                    requestBody.file_paths = filePaths;
-                }
-                if (exclusionPatterns.length > 0) {
-                    requestBody.exclusion_patterns = exclusionPatterns;
-                }
-
                 const requestOptions = {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(requestBody),
+                    body: JSON.stringify(this.buildAutoOrganizeRequestBody(filePaths)),
                 };
 
                 const response = await fetch(endpoint, requestOptions);
@@ -2436,12 +2480,52 @@ export class BaseModelApiClient {
     }
 
     /**
+     * Preview the filename template rename targets for a scope without changing
+     * anything on disk. Used to show counts before a scoped apply.
+     * @param {Object} options
+     * @param {Array<string>|null} options.filePaths - Selected model files.
+     * @param {Array<string>|null} options.folderPaths - Absolute folders (recursive).
+     * @returns {Promise<Object>} - Dry-run payload (summary, planned_moves).
+     */
+    async previewFilenameTemplate({ filePaths = null, folderPaths = null } = {}) {
+        const requestBody = { dry_run: true };
+        if (filePaths && filePaths.length) {
+            requestBody.file_paths = filePaths;
+        }
+        if (folderPaths && folderPaths.length) {
+            requestBody.folder_paths = folderPaths;
+        }
+
+        const response = await fetch(this.apiConfig.endpoints.applyFilenameTemplate, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestBody),
+        });
+
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(payload.error || 'Failed to preview filename template apply');
+        }
+        return payload;
+    }
+
+    /**
      * Apply the configured download filename template to models, renaming their files
      * @param {Array} filePaths - Optional array of file paths to rename. If not provided, applies to all models.
+     * @param {Object} options
+     * @param {Array<string>|null} options.folderPaths - Optional absolute folders
+     *   (recursive) to rename instead of every model of this type.
      * @returns {Promise} - Promise that resolves when the operation is complete
      */
-    async applyFilenameTemplate(filePaths = null) {
+    async applyFilenameTemplate(filePaths = null, { folderPaths = null } = {}) {
         let ws = null;
+        const scopedToFolder = Boolean(folderPaths && folderPaths.length);
+        const scoped = scopedToFolder || Boolean(filePaths && filePaths.length);
+        const scopeLabel = scopedToFolder
+            ? translate('loras.bulkOperations.filenameTemplateScope.folder', {}, 'this folder')
+            : (scoped
+                ? translate('loras.bulkOperations.filenameTemplateScope.selected', {}, 'the selected models')
+                : 'all models');
 
         await state.loadingManager.showWithProgress(async (loading) => {
             loading.showCancelButton(() => this.cancelTask());
@@ -2459,8 +2543,7 @@ export class BaseModelApiClient {
                         switch (data.status) {
                             case 'started':
                                 loading.setProgress(0);
-                                const operationType = data.operation_type === 'bulk' ? 'selected models' : 'all models';
-                                loading.setStatus(translate('loras.bulkOperations.filenameTemplateProgress.starting', { type: operationType }, `Applying filename template to ${operationType}...`));
+                                loading.setStatus(translate('loras.bulkOperations.filenameTemplateProgress.starting', { type: scopeLabel }, `Applying filename template to ${scopeLabel}...`));
                                 break;
 
                             case 'processing':
@@ -2515,8 +2598,11 @@ export class BaseModelApiClient {
                 const endpoint = this.apiConfig.endpoints.applyFilenameTemplate;
 
                 const requestBody = {};
-                if (filePaths) {
+                if (filePaths && filePaths.length) {
                     requestBody.file_paths = filePaths;
+                }
+                if (scopedToFolder) {
+                    requestBody.folder_paths = folderPaths;
                 }
 
                 const response = await fetch(endpoint, {
@@ -2537,10 +2623,16 @@ export class BaseModelApiClient {
                 if (result.status === 'cancelled') {
                     showToast('toast.api.operationCancelledPartial', { success: result.success, total: result.total }, 'info');
                 } else if (result.failures === 0) {
-                    showToast('toast.loras.filenameTemplateSuccess', {
-                        count: result.success,
-                        type: result.operation_type === 'bulk' ? 'selected models' : 'all models'
-                    }, 'success');
+                    if (scoped) {
+                        showToast('toast.loras.filenameTemplateScopedSuccess', {
+                            count: result.success
+                        }, 'success');
+                    } else {
+                        showToast('toast.loras.filenameTemplateSuccess', {
+                            count: result.success,
+                            type: 'all models'
+                        }, 'success');
+                    }
                 } else {
                     showToast('toast.loras.filenameTemplatePartialSuccess', {
                         success: result.success,
