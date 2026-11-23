@@ -1,4 +1,5 @@
 from datetime import datetime
+import errno
 import os
 import json
 import logging
@@ -20,6 +21,10 @@ from .sidecar_paths import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Folders that refused a metadata write because they are read-only, in this run
+_read_only_dirs: set = set()
+
 
 class MetadataManager:
     """
@@ -199,7 +204,10 @@ class MetadataManager:
         # Determine if the input is a metadata path or a model file path
         metadata_path = resolve_metadata_path(path)
         temp_path = f"{metadata_path}.tmp"
-        
+        folder = os.path.dirname(metadata_path)
+        if folder in _read_only_dirs:   # refused before in this run (a read-only NAS share): don't try again
+            return False
+
         try:
             # Centralized sidecar mirrors may not exist yet (unlike the model's
             # own directory in alongside mode, which always does).
@@ -234,7 +242,13 @@ class MetadataManager:
             return True
             
         except Exception as e:
-            logger.error(f"Error saving metadata to {metadata_path}: {str(e)}")
+            if isinstance(e, PermissionError) or (isinstance(e, OSError) and e.errno == errno.EROFS):
+                # expected on a share this computer only reads (the metadata there comes from another computer):
+                # one info line per folder, not an error for every model
+                _read_only_dirs.add(folder)
+                logger.info(f"'{folder}' is read-only, metadata there is used as it is")
+            else:
+                logger.error(f"Error saving metadata to {metadata_path}: {str(e)}")
             # Clean up temporary file if it exists
             if os.path.exists(temp_path):
                 try:
