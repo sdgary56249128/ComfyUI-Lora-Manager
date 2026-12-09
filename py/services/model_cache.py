@@ -456,6 +456,10 @@ class ModelCache:
             # Update in raw_data
             for item in self.raw_data:
                 if item['file_path'] == file_path:
+                    # uq-local: a rewritten preview gets a fresh URL version
+                    from ..config import config
+                    config.forget_preview_version(item.get('preview_url') or '')
+                    config.forget_preview_version(preview_url or '')
                     item['preview_url'] = preview_url
                     item['preview_nsfw_level'] = preview_nsfw_level
                     break
@@ -475,6 +479,8 @@ class ModelCache:
         Returns the number of entries that were updated.
         """
         normalized = preview_file_path.replace("\\", "/")
+        from ..config import config  # uq-local
+        config.forget_preview_version(preview_file_path)
         cleared = 0
         async with self._lock:
             for item in self.raw_data:

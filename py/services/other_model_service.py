@@ -47,7 +47,7 @@ class OtherModelService(BaseModelService):
         return {
             "model_name": model_name,
             "file_name": file_name,
-            "preview_url": config.get_preview_static_url(model_data.get("preview_url", "")),
+            "preview_url": config.get_preview_static_url(model_data.get("preview_url", ""), remember=True),
             "preview_nsfw_level": model_data.get("preview_nsfw_level", 0),
             "base_model": model_data.get("base_model", ""),
             "folder": folder,

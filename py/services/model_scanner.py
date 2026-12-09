@@ -2118,6 +2118,7 @@ class ModelScanner:
 
         # If force refresh is requested, initialize the cache directly
         if force_refresh:
+            config.forget_preview_version()  # uq-local: re-read preview mtimes
             # A reconcile diffs against the existing cache; when there is no
             # cache yet (e.g. a scan fired while background initialization is
             # still deferred), a full initialization is the only option.

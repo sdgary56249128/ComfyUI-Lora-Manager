@@ -120,6 +120,9 @@ class Config:
     """Global configuration for LoRA Manager"""
 
     def __init__(self):
+        # uq-local: preview mtimes remembered for model lists, so a page of a
+        # network-share library does not stat() every preview on every request
+        self._preview_versions: Dict[str, int] = {}
         self.templates_path = os.path.join(
             os.path.dirname(os.path.dirname(__file__)), "templates"
         )
@@ -1927,7 +1930,16 @@ class Config:
             "sub_types": available_sub_types,
         }
 
-    def get_preview_static_url(self, preview_path: str) -> str:
+    def forget_preview_version(self, preview_path: Optional[str] = None) -> None:
+        """uq-local: drop one remembered preview mtime, or all of them."""
+        if preview_path is None:
+            self._preview_versions.clear()
+            return
+        self._preview_versions.pop(preview_path, None)
+        self._preview_versions.pop(preview_path.replace("\\", "/"), None)
+        self._preview_versions.pop(preview_path.replace("/", os.sep), None)
+
+    def get_preview_static_url(self, preview_path: str, remember: bool = False) -> str:
         if not preview_path:
             return ""
 
@@ -1938,10 +1950,14 @@ class Config:
         # file (e.g. delete + recreate an LM-managed workflow) would keep
         # showing the stale cached image under the identical URL. Bust the
         # cache by versioning the URL with the file's modification time.
-        try:
-            version = os.stat(preview_path).st_mtime_ns
-        except OSError:
-            version = 0
+        version = self._preview_versions.get(preview_path) if remember else None
+        if version is None:
+            try:
+                version = os.stat(preview_path).st_mtime_ns
+            except OSError:
+                version = 0
+            if remember:
+                self._preview_versions[preview_path] = version
         if version:
             url += f"&v={version}"
         return url
