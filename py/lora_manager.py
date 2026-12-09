@@ -36,7 +36,7 @@ from .services.websocket_manager import ws_manager
 from .services.example_images_cleanup_service import ExampleImagesCleanupService
 from .middleware.csp_middleware import relax_csp_for_remote_media
 from .middleware.error_middleware import api_json_error
-from .utils.gc_utils import freeze_long_lived_objects
+from .utils.gc_utils import freeze_long_lived_objects, schedule_refreeze
 
 logger = logging.getLogger(__name__)
 
@@ -242,14 +242,14 @@ class LoraManager:
             # Startup sweep: purge pending-delete batches that expired during a
             # previous run. Non-blocking (fire-and-forget); purge_expired only
             # removes already-expired batches, so a staged undo that survived a
-            # restart stays restorable. scan_roots=True runs the reconciliation
-            # pass first so leftover batches (the in-process registry is empty
-            # after a restart) are re-discovered on disk. Covers both plugin
-            # and standalone modes (StandaloneLoraManager reuses this
-            # classmethod).
+            # restart stays restorable. The persistent index normally avoids a
+            # model-tree walk; startup falls back to full reconciliation only
+            # once after upgrading, or when that index is missing/corrupt.
+            # Covers both plugin and standalone modes (StandaloneLoraManager
+            # reuses this classmethod).
             pending_delete_service = await get_pending_delete_service()
             asyncio.create_task(
-                pending_delete_service.purge_expired(scan_roots=True),
+                pending_delete_service.purge_expired(startup=True),
                 name="pending_delete_startup_sweep",
             )
 
@@ -280,6 +280,7 @@ class LoraManager:
         # screen forever (even the "feature disabled" empty state needs the
         # scanner past the initializing check).
         workflow_scanner = await ServiceRegistry.get_workflow_scanner()
+        wildcard_scanner = await ServiceRegistry.get_wildcard_scanner()
 
         # Initialize recipe scanner if needed
         recipe_scanner = await ServiceRegistry.get_recipe_scanner()
@@ -306,6 +307,10 @@ class LoraManager:
                 name="workflow_cache_init",
             ),
             asyncio.create_task(
+                wildcard_scanner.initialize_in_background(),
+                name="wildcard_cache_init",
+            ),
+            asyncio.create_task(
                 recipe_scanner.initialize_in_background(), name="recipe_cache_init"
             ),
         ]
@@ -328,10 +333,11 @@ class LoraManager:
             # Wait for all scanner initialization tasks to complete
             await asyncio.gather(*init_tasks, return_exceptions=True)
 
-            # The caches are hydrated now: move their long-lived objects out of
-            # GC tracking so ComfyUI's post-prompt gc.collect() no longer walks
-            # them on every prompt (issue #1147).
-            freeze_long_lived_objects("cache initialization")
+            # Standalone mode can freeze its hydrated caches to reduce GC scan
+            # time. This is a no-op in ComfyUI plugin mode, where a global
+            # freeze could also pin host model execution graphs (issue #1242).
+            if not freeze_long_lived_objects("cache initialization"):
+                schedule_refreeze("cache initialization")
 
             logger.debug("LoRA Manager: Scanner initialization completed")
 
