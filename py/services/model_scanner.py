@@ -2118,11 +2118,14 @@ class ModelScanner:
 
         # If force refresh is requested, initialize the cache directly
         if force_refresh:
-            config.forget_preview_version()  # uq-local: re-read preview mtimes
             # A reconcile diffs against the existing cache; when there is no
             # cache yet (e.g. a scan fired while background initialization is
             # still deferred), a full initialization is the only option.
             if rebuild_cache or self._cache is None:
+                # uq-local: only a full rebuild re-reads every preview's mtime. A reconcile (new files found, e.g. a
+                # download) leaves the others' previews as they were; clearing them all made the next list re-stat
+                # every preview on a network share (2026-12-10 Windows: folder base counts 2 s -> 14 s after one).
+                config.forget_preview_version()
                 self._last_reconcile_summary = None
                 await self._initialize_cache()
             else:
