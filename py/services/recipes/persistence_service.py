@@ -22,6 +22,7 @@ from ...utils.constants import MAX_WORKFLOW_EMBED_BYTES
 from ...utils.utils import calculate_recipe_fingerprint
 from ..pending_delete_service import get_pending_delete_service
 from .errors import RecipeNotFoundError, RecipeValidationError
+from .file_paths import require_recipe_image_path
 from .import_info import CHANNEL_UPLOAD, CHANNEL_WIDGET, build_import_info
 
 
@@ -76,9 +77,9 @@ class RecipePersistenceService:
                 already-optimized preview image.
 
         ``metadata`` may carry a ``workflow`` entry (JSON string, dict or
-        list) recovered from the source's original rendition; it is embedded
-        into the stored image so the recipe reports ``has_workflow`` and can
-        send the workflow back to ComfyUI.
+        list) recovered from the source's original rendition. Images embed it
+        in the preview; videos keep the optimized preview unchanged and store
+        the decoded document in the recipe JSON.
         """
 
         missing_fields = []
@@ -142,6 +143,7 @@ class RecipePersistenceService:
         gen_params = self._sanitize_gen_params_for_storage(metadata)
 
         fingerprint = calculate_recipe_fingerprint(loras_data)
+        workflow_document = self._workflow_document(workflow) if is_video else None
         recipe_data: Dict[str, Any] = {
             "id": recipe_id,
             "file_path": normalized_image_path,
@@ -152,8 +154,13 @@ class RecipePersistenceService:
             "loras": loras_data,
             "gen_params": gen_params,
             "fingerprint": fingerprint,
-            "has_workflow": self._detect_has_workflow(normalized_image_path),
+            "has_workflow": (
+                workflow_document is not None
+                or self._detect_has_workflow(normalized_image_path)
+            ),
         }
+        if workflow_document is not None:
+            recipe_data["workflow"] = workflow_document
         if checkpoint_entry:
             recipe_data["checkpoint"] = checkpoint_entry
 
@@ -223,6 +230,16 @@ class RecipePersistenceService:
             }
         )
 
+    def _workflow_document(self, workflow: Any) -> Any:
+        workflow_json = self._exif_utils.normalise_workflow(workflow)
+        if not workflow_json:
+            return None
+        try:
+            document = json.loads(workflow_json)
+        except (TypeError, ValueError):
+            return None
+        return document if isinstance(document, (dict, list)) else None
+
     @staticmethod
     def _sanitize_gen_params_for_storage(metadata: dict[str, Any]) -> dict[str, Any]:
         gen_params = metadata.get("gen_params")
@@ -258,6 +275,10 @@ class RecipePersistenceService:
             recipe_data = json.load(file_obj)
 
         image_path = recipe_data.get("file_path")
+        if image_path:
+            image_path = require_recipe_image_path(
+                image_path, recipe_scanner.recipes_dir
+            )
 
         # Stage the delete so the recipe can be undone within the undo window.
         # The staging service COPIES the JSON (and existing image) into the
@@ -297,19 +318,22 @@ class RecipePersistenceService:
             "base_model",
         )
 
-        if not any(key in updates for key in allowed_fields):
+        filtered_updates = {
+            key: updates[key] for key in allowed_fields if key in updates
+        }
+        if not filtered_updates:
             raise RecipeValidationError(
                 "At least one field to update must be provided (title or tags or source_path or preview_nsfw_level or favorite or gen_params or base_model)"
             )
 
-        if "gen_params" in updates and not isinstance(updates["gen_params"], dict):
+        if "gen_params" in filtered_updates and not isinstance(filtered_updates["gen_params"], dict):
             raise RecipeValidationError("gen_params must be an object")
 
-        success = await recipe_scanner.update_recipe_metadata(recipe_id, updates)
+        success = await recipe_scanner.update_recipe_metadata(recipe_id, filtered_updates)
         if not success:
             raise RecipeNotFoundError("Recipe not found or update failed")
 
-        return PersistenceResult({"success": True, "recipe_id": recipe_id, "updates": updates})
+        return PersistenceResult({"success": True, "recipe_id": recipe_id, "updates": filtered_updates})
 
     def _normalize_target_path(self, recipe_scanner, target_path: str) -> tuple[str, str]:
         """Normalize and validate the target path for recipe moves."""
@@ -355,7 +379,13 @@ class RecipePersistenceService:
             raise RecipeNotFoundError("Recipe not found")
 
         current_json_dir = os.path.dirname(recipe_json_path)
-        normalized_image_path = os.path.normpath(recipe_data.get("file_path") or "") if recipe_data.get("file_path") else None
+        normalized_image_path = (
+            require_recipe_image_path(
+                recipe_data["file_path"], recipe_scanner.recipes_dir
+            )
+            if recipe_data.get("file_path")
+            else None
+        )
 
         os.makedirs(normalized_target, exist_ok=True)
 
@@ -826,6 +856,10 @@ class RecipePersistenceService:
                 with open(recipe_json_path, "r", encoding="utf-8") as file_obj:
                     recipe_data = json.load(file_obj)
                 image_path = recipe_data.get("file_path")
+                if image_path:
+                    image_path = require_recipe_image_path(
+                        image_path, recipe_scanner.recipes_dir
+                    )
 
                 # Stage each recipe into its own batch; collect the ids so the
                 # whole bulk action can be merged into ONE undoable batch.

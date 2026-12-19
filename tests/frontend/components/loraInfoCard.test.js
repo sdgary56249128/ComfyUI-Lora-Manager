@@ -137,6 +137,34 @@ describe('LoRA info card', () => {
     expect(widget.callback).toHaveBeenCalledOnce();
   });
 
+  it('tints the card with the node colours and tracks later edits', async () => {
+    const { LoraInfoCard } = await import(INFO_CARD_MODULE);
+    const node = { id: 1, color: '#323', bgcolor: '#535' };
+    const card = new LoraInfoCard({
+      node,
+      widget: makeWidget(),
+      loraName: 'astral',
+      anchorElement: makeAnchor(),
+    }).open();
+
+    const element = card.panel.element;
+    expect(element.style.getPropertyValue('--lm-panel-header-bg')).toBe('#332233');
+    const body = element.style.getPropertyValue('--lm-surface');
+    expect(body).toMatch(/^#[0-9a-f]{6}$/);
+    // The body is a wash of the node colour, not the colour itself.
+    expect(body).not.toBe('#553355');
+
+    node.bgcolor = '#335';
+    card.followAnchor();
+    expect(element.style.getPropertyValue('--lm-surface')).not.toBe(body);
+
+    delete node.bgcolor;
+    delete node.color;
+    card.followAnchor();
+    expect(element.style.getPropertyValue('--lm-surface')).toBe('');
+    card.close();
+  });
+
   it('adjusts strength by dragging horizontally on the row', async () => {
     const { LoraInfoCard } = await import(INFO_CARD_MODULE);
     const widget = makeWidget();
@@ -404,6 +432,58 @@ describe('LoRA info card', () => {
     expect(card.panel.element.style.transform).toBe('scale(1.25)');
     expect(card.curveEditor.editor).toBe(editor);
     expect(renderSpy).not.toHaveBeenCalled();
+    card.close();
+  });
+
+  it('anchors to the clicked row when App mode hides the canvas (App mode)', async () => {
+    const container = document.createElement('div');
+    container.id = 'graph-canvas-container';
+    container.style.display = 'none';
+    document.body.appendChild(container);
+    appMock.canvas = { ds: { scale: 0.4 } };
+
+    const anchor = makeAnchor();
+    const nodeElement = anchor.closest('[data-node-id]');
+    nodeElement.getBoundingClientRect = () => ({
+      left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0,
+    });
+    anchor.getBoundingClientRect = () => ({
+      left: 100, top: 80, right: 200, bottom: 120, width: 100, height: 40,
+    });
+
+    const { LoraInfoCard, getInfoCardCanvasScale } = await import(INFO_CARD_MODULE);
+    // App mode re-hosts the widget outside the canvas transform, so the card
+    // must render at its normal size instead of following the canvas zoom.
+    expect(getInfoCardCanvasScale(appMock.canvas)).toBe(1);
+
+    const card = new LoraInfoCard({
+      node: { id: 1 },
+      widget: makeWidget(),
+      loraName: 'astral',
+      anchorElement: anchor,
+    }).open();
+
+    expect(card.anchorRect()).toEqual(expect.objectContaining({ left: 100, top: 80 }));
+    expect(card.panel.getRect()).toMatchObject({ left: 210, top: 80 });
+    card.close();
+  });
+
+  it('keeps the card open when App mode cannot resolve a visible anchor', async () => {
+    const container = document.createElement('div');
+    container.id = 'graph-canvas-container';
+    container.style.display = 'none';
+    document.body.appendChild(container);
+    appMock.canvas = { ds: { scale: 0.4 } };
+
+    const { LoraInfoCard } = await import(INFO_CARD_MODULE);
+    const card = new LoraInfoCard({
+      node: { id: 7 },
+      widget: makeWidget(),
+      loraName: 'astral',
+    }).open();
+
+    expect(card.panel.isOpen()).toBe(true);
+    expect(card.anchorRect()).toBeNull();
     card.close();
   });
 
@@ -921,5 +1001,56 @@ describe('LoRA info card block-weight dragging', () => {
     expect(card.tabContent.querySelector('input[data-block-id="IN"]').value).toBe('0.80');
     expect(card.tabContent.querySelector('.lm-info-card__lbw-individual').open).toBe(true);
     card.close();
+  });
+});
+
+describe('LoRA info card capability tabs', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('shows curve and block tabs for a promoted LoRA Loader editor', async () => {
+    const { LoraInfoCard } = await import(INFO_CARD_MODULE);
+    const widget = makeWidget();
+    // A promoted copy lives on a subgraph node; the loader's class lives on
+    // the node it was promoted from.
+    widget.__lmSourceNode = { comfyClass: 'Lora Loader (LoraManager)' };
+    const card = new LoraInfoCard({
+      node: { id: 9, comfyClass: undefined },
+      widget,
+      loraName: 'astral',
+      anchorElement: makeAnchor(),
+    });
+
+    expect(card.supportsCurve()).toBe(true);
+    expect(card.supportsBlockWeights()).toBe(true);
+  });
+
+  it('keeps block weights hidden for a promoted LoRA Stacker editor', async () => {
+    const { LoraInfoCard } = await import(INFO_CARD_MODULE);
+    const widget = makeWidget();
+    widget.__lmSourceNode = { comfyClass: 'Lora Stacker (LoraManager)' };
+    const card = new LoraInfoCard({
+      node: { id: 9, comfyClass: undefined },
+      widget,
+      loraName: 'astral',
+      anchorElement: makeAnchor(),
+    });
+
+    expect(card.supportsCurve()).toBe(true);
+    expect(card.supportsBlockWeights()).toBe(false);
+  });
+
+  it('still uses the node itself for a regular LoRA Loader', async () => {
+    const { LoraInfoCard } = await import(INFO_CARD_MODULE);
+    const card = new LoraInfoCard({
+      node: { id: 1, comfyClass: 'Lora Loader (LoraManager)' },
+      widget: makeWidget(),
+      loraName: 'astral',
+      anchorElement: makeAnchor(),
+    });
+
+    expect(card.supportsCurve()).toBe(true);
+    expect(card.supportsBlockWeights()).toBe(true);
   });
 });

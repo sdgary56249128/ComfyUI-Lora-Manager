@@ -29,6 +29,7 @@ from ...services.model_file_service import (
     ModelMoveService,
     normalize_relative_folder,
 )
+from ...services.model_lifecycle_service import _require_path_in_library_roots
 from ...services.model_scanner import ReconcileScope
 from ...services.preview_asset_service import PreviewAssetService
 from ...services.service_registry import ServiceRegistry
@@ -52,7 +53,10 @@ from ...services.websocket_progress_callback import (
 )
 from ...services.download_queue_service import DownloadQueueService
 from ...services.errors import RateLimitError, ResourceNotFoundError
-from ...utils.civitai_utils import resolve_license_payload
+from ...utils.civitai_utils import (
+    ADVANCED_LICENSE_PERMISSION_KEYS,
+    resolve_license_payload,
+)
 from ...utils.file_utils import calculate_sha256
 from ...utils.metadata_manager import MetadataManager
 from ...utils.paid_access import is_early_access_deadline_active
@@ -66,6 +70,22 @@ LICENSE_FIELDS = (
     "allowDerivatives",
     "allowDifferentLicense",
 )
+
+
+def _parse_license_permissions(request: web.Request) -> Dict[str, str]:
+    """Parse repeated ``license_permission=<key>:<include|exclude>`` params.
+
+    Only known permission keys and the two valid states are kept, so a stale
+    client or a hand-edited URL cannot widen or silently change the filter.
+    """
+    permissions: Dict[str, str] = {}
+    for raw in request.query.getall("license_permission", []):
+        key, _, state = raw.partition(":")
+        key = key.strip()
+        state = state.strip().lower()
+        if key in ADVANCED_LICENSE_PERMISSION_KEYS and state in ("include", "exclude"):
+            permissions[key] = state
+    return permissions
 
 
 _broadcast_models_changed_tasks: set = set()
@@ -449,6 +469,9 @@ class ModelListingHandler:
         else:
             allow_selling_generated_content = None  # None means no filter applied
 
+        # Fine-grained license permissions (the collapsible filter group)
+        license_permissions = _parse_license_permissions(request)
+
         # Name pattern filters for LoRA Pool
         name_pattern_include = request.query.getall("name_pattern_include", [])
         name_pattern_exclude = request.query.getall("name_pattern_exclude", [])
@@ -490,6 +513,7 @@ class ModelListingHandler:
             "update_available_only": update_available_only,
             "credit_required": credit_required,
             "allow_selling_generated_content": allow_selling_generated_content,
+            "license_permissions": license_permissions,
             "model_types": model_types,
             "name_pattern_include": name_pattern_include,
             "name_pattern_exclude": name_pattern_exclude,
@@ -709,6 +733,10 @@ class ModelManagementHandler:
                     status=400,
                 )
 
+            _require_path_in_library_roots(
+                file_path, self._service.scanner, label="file_path"
+            )
+
             metadata_path = get_metadata_path(file_path)
             local_metadata = await self._metadata_sync.load_local_metadata(
                 metadata_path
@@ -812,6 +840,18 @@ class ModelManagementHandler:
             if field is None or field.name != "model_path":
                 raise ValueError("Expected 'model_path' field")
             model_path = (await field.read()).decode()
+            try:
+                _require_path_in_library_roots(
+                    model_path, self._service.scanner, label="model_path"
+                )
+            except ValueError as exc:
+                return web.json_response(
+                    {"success": False, "error": str(exc)}, status=400
+                )
+            if not os.path.isfile(os.path.abspath(model_path)):
+                return web.json_response(
+                    {"success": False, "error": "Model file not found"}, status=409
+                )
 
             nsfw_level = 0
             field = await reader.next()
@@ -865,6 +905,19 @@ class ModelManagementHandler:
                     {"success": False, "error": "Image URL is required"}, status=400
                 )
 
+            try:
+                _require_path_in_library_roots(
+                    model_path, self._service.scanner, label="model_path"
+                )
+            except ValueError as exc:
+                return web.json_response(
+                    {"success": False, "error": str(exc)}, status=400
+                )
+            if not os.path.isfile(os.path.abspath(model_path)):
+                return web.json_response(
+                    {"success": False, "error": "Model file not found"}, status=409
+                )
+
             # Rewrite URL to use optimized rendition if it's a Civitai URL
             optimized_url, was_rewritten = rewrite_preview_url(
                 image_url, media_type="image"
@@ -881,8 +934,8 @@ class ModelManagementHandler:
                 f"Downloading preview from {optimized_url} for {model_path}"
             )
             downloader = await get_downloader()
-            success, preview_data, headers = await downloader.download_to_memory(
-                optimized_url, use_auth=False, return_headers=True
+            success, preview_data, headers = await downloader.download_public_to_memory(
+                optimized_url
             )
 
             if not success:
@@ -998,6 +1051,15 @@ class ModelManagementHandler:
             if not file_path:
                 return web.Response(text="File path is required", status=400)
 
+            try:
+                _require_path_in_library_roots(
+                    file_path, self._service.scanner, label="file_path"
+                )
+            except ValueError as exc:
+                return web.json_response(
+                    {"success": False, "error": str(exc)}, status=400
+                )
+
             if not os.path.isfile(os.path.abspath(file_path)):
                 return web.json_response(
                     {
@@ -1055,6 +1117,15 @@ class ModelManagementHandler:
 
             if not isinstance(new_tags, list):
                 return web.Response(text="Tags must be a list", status=400)
+
+            try:
+                _require_path_in_library_roots(
+                    file_path, self._service.scanner, label="file_path"
+                )
+            except ValueError as exc:
+                return web.json_response(
+                    {"success": False, "error": str(exc)}, status=400
+                )
 
             if not os.path.isfile(os.path.abspath(file_path)):
                 return web.json_response(
@@ -1870,6 +1941,8 @@ class ModelQueryHandler:
                     allow_selling_generated_content.lower() not in ("false", "0", "")
                 )
 
+            license_permissions = _parse_license_permissions(request)
+
             # When requested, merge the manager page's active filters stored
             # server-side. Explicit query parameters take precedence over the
             # stored values.
@@ -1906,6 +1979,8 @@ class ModelQueryHandler:
                     allow_selling_generated_content = injected[
                         "allow_selling_generated_content"
                     ]
+                if not license_permissions and injected.get("license_permissions"):
+                    license_permissions = injected["license_permissions"]
 
             # The presence of the recursive param (always sent by the loras
             # widget when filter mode is on) signals that the filter pipeline
@@ -1921,6 +1996,7 @@ class ModelQueryHandler:
                 or bool(auto_tag_filters)
                 or credit_required is not None
                 or allow_selling_generated_content is not None
+                or bool(license_permissions)
             )
 
             match_model_name = request.query.get("match_model_name", "").lower() in (
@@ -1942,6 +2018,7 @@ class ModelQueryHandler:
                 tag_logic=tag_logic,
                 credit_required=credit_required,
                 allow_selling_generated_content=allow_selling_generated_content,
+                license_permissions=license_permissions,
                 apply_filters=apply_filters,
             )
 

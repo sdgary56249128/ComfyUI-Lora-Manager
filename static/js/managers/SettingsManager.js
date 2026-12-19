@@ -21,6 +21,7 @@ import { directoryPickerModal } from '../components/DirectoryPickerModal.js';
 import { showSidecarMigrationSummary } from '../components/SidecarMigrationSummaryModal.js';
 import { environmentPanel } from '../components/EnvironmentPanel.js';
 import { openComfyUISettings as requestComfyUISettings } from '../utils/comfySettingsNavigation.js';
+import { isSameRoot, resolveRootSelection } from '../utils/rootPaths.js';
 
 const VALID_MATURE_BLUR_LEVELS = new Set(['PG13', 'R', 'X', 'XXX']);
 
@@ -1696,7 +1697,25 @@ export class SettingsManager {
         // Load proxy password
         const proxyPasswordInput = document.getElementById('proxyPassword');
         if (proxyPasswordInput) {
-            proxyPasswordInput.value = state.global.settings.proxy_password || '';
+            const hasProxyPassword = !!state.global.settings.proxy_password_set;
+            proxyPasswordInput.value = hasProxyPassword ? '********' : '';
+            if (hasProxyPassword) {
+                proxyPasswordInput.dataset.masked = 'true';
+            } else {
+                delete proxyPasswordInput.dataset.masked;
+            }
+            if (!proxyPasswordInput.dataset.maskHandlers) {
+                proxyPasswordInput.addEventListener('focus', () => {
+                    if (proxyPasswordInput.dataset.masked === 'true') {
+                        proxyPasswordInput.value = '';
+                        delete proxyPasswordInput.dataset.masked;
+                    }
+                });
+                proxyPasswordInput.addEventListener('input', () => {
+                    delete proxyPasswordInput.dataset.masked;
+                });
+                proxyPasswordInput.dataset.maskHandlers = 'true';
+            }
         }
     }
 
@@ -1738,7 +1757,7 @@ export class SettingsManager {
             });
 
             const defaultRoot = state.global.settings.default_lora_root || '';
-            defaultLoraRootSelect.value = data.roots.includes(defaultRoot) ? defaultRoot : data.roots[0];
+            defaultLoraRootSelect.value = resolveRootSelection(data.roots, defaultRoot);
 
         } catch (error) {
             console.error('Error loading LoRA roots:', error);
@@ -1776,7 +1795,7 @@ export class SettingsManager {
             });
 
             const defaultRoot = state.global.settings.default_checkpoint_root || '';
-            defaultCheckpointRootSelect.value = data.roots.includes(defaultRoot) ? defaultRoot : data.roots[0];
+            defaultCheckpointRootSelect.value = resolveRootSelection(data.roots, defaultRoot);
 
         } catch (error) {
             console.error('Error loading checkpoint roots:', error);
@@ -1814,7 +1833,7 @@ export class SettingsManager {
             });
 
             const defaultRoot = state.global.settings.default_unet_root || '';
-            defaultUnetRootSelect.value = data.roots.includes(defaultRoot) ? defaultRoot : data.roots[0];
+            defaultUnetRootSelect.value = resolveRootSelection(data.roots, defaultRoot);
 
         } catch (error) {
             console.error('Error loading diffusion model roots:', error);
@@ -1858,7 +1877,7 @@ export class SettingsManager {
                 });
 
                 const defaultRoot = defaultRoots[subType] || '';
-                select.value = roots.includes(defaultRoot) ? defaultRoot : roots[0];
+                select.value = resolveRootSelection(roots, defaultRoot);
             });
 
         } catch (error) {
@@ -1897,7 +1916,7 @@ export class SettingsManager {
             });
 
             const defaultRoot = state.global.settings.default_embedding_root || '';
-            defaultEmbeddingRootSelect.value = data.roots.includes(defaultRoot) ? defaultRoot : data.roots[0];
+            defaultEmbeddingRootSelect.value = resolveRootSelection(data.roots, defaultRoot);
 
         } catch (error) {
             console.error('Error loading embedding roots:', error);
@@ -4747,16 +4766,10 @@ export class SettingsManager {
         return typeof value === 'string' ? value.trim() : '';
     }
 
-    // Loose display-only comparison: separator, trailing slash and case
+    // Loose display-only comparison: separator, trailing slash and Windows case
     // differences must not hide the "(default)" cue.
     isDownloadRootRuleDefaultRoot(root, defaultRoot) {
-        const normalize = (value) => String(value || '')
-            .replace(/\\/g, '/')
-            .replace(/\/+$/, '')
-            .toLowerCase();
-        const normalizedRoot = normalize(root);
-        const normalizedDefault = normalize(defaultRoot);
-        return !!normalizedRoot && !!normalizedDefault && normalizedRoot === normalizedDefault;
+        return isSameRoot(root, defaultRoot);
     }
 
     buildDownloadRootRuleGroup(typeKey) {
@@ -4876,9 +4889,7 @@ export class SettingsManager {
             option.title = root;
             rootSelect.appendChild(option);
         });
-        if (roots.includes(rule.root)) {
-            rootSelect.value = rule.root;
-        }
+        rootSelect.value = resolveRootSelection(roots, rule.root);
         rootSelect.title = rootSelect.value;
         rootSelect.addEventListener('change', () => {
             rootSelect.title = rootSelect.value;
@@ -5473,6 +5484,9 @@ export class SettingsManager {
         if (!element) return;
 
         const value = element.value.trim(); // Trim whitespace
+        if (settingKey === 'proxy_password' && element.dataset.masked === 'true' && value === '********') {
+            return;
+        }
         const shouldShowLoading = settingKey === 'recipes_path';
 
         try {
@@ -5514,6 +5528,12 @@ export class SettingsManager {
             } else {
                 // Use the universal save method
                 await this.saveSetting(settingKey, value);
+            }
+
+            if (settingKey === 'proxy_password') {
+                state.global.settings.proxy_password_set = value !== '';
+                delete state.global.settings.proxy_password;
+                delete element.dataset.masked;
             }
 
             if (shouldShowLoading) {

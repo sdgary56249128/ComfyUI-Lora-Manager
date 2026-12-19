@@ -22,6 +22,15 @@ from py.recipes.parsers.civitai_image import CivitaiApiMetadataParser
 from py.utils.exif_utils import ExifUtils
 
 
+@pytest.fixture(autouse=True)
+def allow_test_preview_paths(tmp_path, monkeypatch):
+    root = os.path.abspath(tmp_path)
+    monkeypatch.setattr(
+        "py.services.recipes.analysis_service.config.is_preview_path_allowed",
+        lambda path: os.path.abspath(path).startswith(root + os.sep),
+    )
+
+
 class DummyExifUtils:
     def __init__(self):
         self.appended = None
@@ -70,6 +79,36 @@ class DummyExifUtils:
 
 
 @pytest.mark.asyncio
+async def test_analyze_local_image_rejects_path_outside_preview_roots(tmp_path):
+    outside = tmp_path.parent / "outside.txt"
+    outside.write_text("secret", encoding="utf-8")
+    service = _make_analysis_service(
+        SimpleNamespace(create_parser=lambda metadata: None), DummyExifUtils()
+    )
+
+    with pytest.raises(RecipeValidationError, match="outside allowed directories"):
+        await service.analyze_local_image(
+            file_path=str(outside), recipe_scanner=SimpleNamespace()
+        )
+
+
+@pytest.mark.asyncio
+async def test_analyze_local_image_does_not_echo_non_media_file(tmp_path):
+    path = tmp_path / "not-an-image.png"
+    path.write_text("sensitive text", encoding="utf-8")
+    service = _make_analysis_service(
+        SimpleNamespace(create_parser=lambda metadata: None), DummyExifUtils()
+    )
+
+    result = await service.analyze_local_image(
+        file_path=str(path), recipe_scanner=SimpleNamespace()
+    )
+
+    assert result.payload["error"] == "No metadata found in this image"
+    assert "image_base64" not in result.payload
+
+
+@pytest.mark.asyncio
 async def test_save_recipe_video_bypasses_optimization(tmp_path):
     exif_utils = DummyExifUtils()
 
@@ -107,6 +146,45 @@ async def test_save_recipe_video_bypasses_optimization(tmp_path):
     assert Path(result.payload["image_path"]).read_bytes() == video_bytes
     assert exif_utils.optimized_calls == 0, "Optimization should be bypassed for video"
     assert exif_utils.appended is None, "Metadata embedding should be bypassed for video"
+
+
+@pytest.mark.asyncio
+async def test_save_recipe_video_stores_workflow_in_recipe_json(tmp_path):
+    exif_utils = DummyExifUtils()
+
+    class DummyScanner:
+        def __init__(self, root):
+            self.recipes_dir = str(root)
+            self.added = None
+
+        async def add_recipe(self, recipe):
+            self.added = recipe
+
+    scanner = DummyScanner(tmp_path)
+    service = RecipePersistenceService(
+        exif_utils=exif_utils,
+        card_preview_width=512,
+        logger=logging.getLogger("test"),
+    )
+    workflow = {"nodes": [{"id": 14, "type": "SaveVideo"}], "links": []}
+    video_bytes = b"optimized-video-without-metadata"
+
+    result = await service.save_recipe(
+        recipe_scanner=scanner,
+        image_bytes=video_bytes,
+        image_base64=None,
+        name="Video Workflow",
+        tags=[],
+        metadata={"base_model": "H3", "loras": [], "workflow": workflow},
+        extension=".mp4",
+    )
+
+    assert Path(result.payload["image_path"]).read_bytes() == video_bytes
+    stored = json.loads(Path(result.payload["json_path"]).read_text())
+    assert stored["workflow"] == workflow
+    assert stored["has_workflow"] is True
+    assert scanner.added["workflow"] == workflow
+    assert exif_utils.embedded_workflows == []
 
 
 @pytest.mark.asyncio
@@ -249,7 +327,7 @@ async def test_analyze_remote_image_download_failure_cleans_temp(tmp_path, monke
 
     async def downloader_factory():
         class Downloader:
-            async def download_file(self, url, path, use_auth=False):
+            async def download_public_file(self, url, path):
                 return False, "failure"
 
         return Downloader()
@@ -1231,6 +1309,33 @@ async def test_update_recipe_accepts_gen_params() -> None:
 
 
 @pytest.mark.asyncio
+async def test_update_recipe_drops_unallowed_fields() -> None:
+    class DummyScanner:
+        def __init__(self):
+            self.calls = []
+
+        async def update_recipe_metadata(self, recipe_id: str, updates: dict[str, object]):
+            self.calls.append((recipe_id, updates))
+            return True
+
+    scanner = DummyScanner()
+    service = RecipePersistenceService(
+        exif_utils=DummyExifUtils(),
+        card_preview_width=512,
+        logger=logging.getLogger("test"),
+    )
+
+    result = await service.update_recipe(
+        recipe_scanner=scanner,
+        recipe_id="recipe-1",
+        updates={"title": "safe", "file_path": "/outside/secret.txt"},
+    )
+
+    assert scanner.calls == [("recipe-1", {"title": "safe"})]
+    assert result.payload["updates"] == {"title": "safe"}
+
+
+@pytest.mark.asyncio
 async def test_update_recipe_rejects_non_object_gen_params() -> None:
     service = RecipePersistenceService(
         exif_utils=DummyExifUtils(),
@@ -1258,8 +1363,8 @@ async def test_analyze_remote_video(tmp_path):
 
     async def downloader_factory():
         class Downloader:
-            async def download_file(self, url, path, use_auth=False):
-                Path(path).write_bytes(b"video-content")
+            async def download_public_file(self, url, path):
+                Path(path).write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00" * 16)
                 return True, "success"
 
         return Downloader()
@@ -1311,7 +1416,7 @@ async def test_analyze_remote_image_supports_civitai_red():
 
     async def downloader_factory():
         class Downloader:
-            async def download_file(self, url, path, use_auth=False):
+            async def download_public_file(self, url, path):
                 Path(path).write_bytes(b"fake-image")
                 return True, "success"
 
@@ -1369,12 +1474,12 @@ async def test_analyze_remote_image_returns_workflow_from_original_rendition():
             return None
 
         def _load_structured_metadata(self, path):
-            # Only the original rendition (fetched to a .png temp file)
-            # carries the embedded workflow.
+            # Only the original .jpeg rendition carries the workflow; the
+            # optimized preview is downloaded to a .jpg temporary file.
             return {
                 "parameters": None,
                 "prompt": None,
-                "workflow": workflow if str(path).endswith(".png") else None,
+                "workflow": workflow if str(path).endswith(".jpeg") else None,
                 "comment": None,
             }
 
@@ -1382,7 +1487,7 @@ async def test_analyze_remote_image_returns_workflow_from_original_rendition():
 
     async def downloader_factory():
         class Downloader:
-            async def download_file(self, url, path, use_auth=False):
+            async def download_public_file(self, url, path):
                 downloaded.append(url)
                 Path(path).write_bytes(b"fake-image")
                 return True, "success"
@@ -1430,6 +1535,7 @@ async def test_analyze_remote_image_returns_workflow_from_original_rendition():
     # metadata/workflow fallback.
     assert any("width=450,optimized=true" in url for url in downloaded)
     assert any("original=true" in url for url in downloaded)
+
 
 
 def _exif_utils_returning(metadata):
@@ -2016,7 +2122,7 @@ async def test_analyze_remote_image_meta_null_keeps_exif_loras(tmp_path, monkeyp
             return A1111_METADATA
 
     class FakeDownloader:
-        async def download_file(self, url, path, use_auth=False):
+        async def download_public_file(self, url, path):
             with open(path, "wb") as fh:
                 fh.write(b"fake-image")
             return True, None
@@ -2534,3 +2640,77 @@ async def test_analyze_local_image_default_keeps_recipe_metadata_behavior(tmp_pa
 
     assert factory.received == original
     assert "Recipe metadata:" in factory.received
+
+
+@pytest.mark.asyncio
+async def test_analyze_remote_video_uses_api_comfy_without_original_download(monkeypatch):
+    workflow = {"nodes": [{"id": 14, "type": "SaveVideo"}], "links": []}
+    prompt = {"14": {"class_type": "SaveVideo", "inputs": {}}}
+    downloaded = []
+
+    class FakeExif:
+        def extract_image_metadata(self, path):
+            return None
+
+        def _load_structured_metadata(self, path):
+            return {"workflow": None}
+
+    async def downloader_factory():
+        class Downloader:
+            async def download_public_file(self, url, path):
+                downloaded.append(url)
+                Path(path).write_bytes(b"optimized-video")
+                return True, "success"
+
+        return Downloader()
+
+    class DummyFactory:
+        def create_parser(self, metadata):
+            async def parse_metadata(m, recipe_scanner=None, **kwargs):
+                return {"loras": [], "gen_params": {"prompt": "p"}}
+
+            return SimpleNamespace(parse_metadata=parse_metadata)
+
+    class DummyClient:
+        async def get_image_info(self, image_id, source_url=None):
+            return {
+                "url": "https://image.civitai.com/x/original=true/sample.mp4",
+                "type": "video",
+                "modelVersionIds": [],
+                "meta": {
+                    "id": 147938858,
+                    "meta": {
+                        "additionalResources": [{"type": "lora", "name": "one"}],
+                        "comfy": json.dumps({"workflow": workflow, "prompt": prompt}),
+                    },
+                },
+            }
+
+    class DummyScanner:
+        async def find_recipes_by_fingerprint(self, fingerprint):
+            return []
+
+    async def no_enrichment(**kwargs):
+        return None
+
+    monkeypatch.setattr(
+        "py.services.recipes.analysis_service.RecipeEnricher.enrich_recipe",
+        no_enrichment,
+    )
+    service = RecipeAnalysisService(
+        exif_utils=FakeExif(),
+        recipe_parser_factory=DummyFactory(),
+        downloader_factory=downloader_factory,
+        logger=logging.getLogger("test"),
+    )
+    result = await service.analyze_remote_image(
+        url="https://civitai.red/images/147938858",
+        recipe_scanner=DummyScanner(),
+        civitai_client=DummyClient(),
+    )
+
+    assert result.payload["workflow"] == workflow
+    assert result.payload["is_video"] is True
+    assert len(downloaded) == 1
+    assert "transcode=true,width=450,optimized=true" in downloaded[0]
+    assert "additionalResources" in result.payload["diagnostics"]["api_meta_keys"]
