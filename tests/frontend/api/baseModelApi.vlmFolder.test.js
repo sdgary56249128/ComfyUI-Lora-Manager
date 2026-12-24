@@ -138,6 +138,46 @@ describe('BaseModelApiClient View Local Versions folder scope', () => {
     expect(sessionStore.get('recipe_to_lora_filterLoraHash')).toBe('abc123');
   });
 
+  it('passes a temporary nested folder together with the base model filter', async () => {
+    const pageState = {
+      ...makePageState('Styles/Characters/Anime'),
+      temporaryLaunch: {
+        baseModels: ['Flux.1 D'],
+        folder: 'Styles/Characters/Anime',
+        libraryWide: false,
+      },
+      filters: { baseModel: ['Flux.1 D'] },
+    };
+    const client = await createClient();
+    const params = client._buildQueryParams({}, pageState);
+
+    expect(params.get('folder')).toBe('Styles/Characters/Anime');
+    expect(params.getAll('base_model')).toEqual(['Flux.1 D']);
+  });
+
+  it('suppresses checkpoint session filters during a temporary launch', async () => {
+    sessionStore.set('vlm_model_id', '1234');
+    sessionStore.set('vlm_page_type', 'checkpoints');
+    sessionStore.set('recipe_to_checkpoint_filterHash', 'abc123');
+
+    const pageState = {
+      ...makePageState('Flux/Realistic'),
+      temporaryLaunch: {
+        baseModels: ['Flux.1 D'],
+        folder: 'Flux/Realistic',
+        libraryWide: false,
+      },
+      filters: { baseModel: ['Flux.1 D'] },
+    };
+    const client = await createClient('checkpoints');
+    const params = client._buildQueryParams({}, pageState);
+
+    expect(params.get('folder')).toBe('Flux/Realistic');
+    expect(params.getAll('base_model')).toEqual(['Flux.1 D']);
+    expect(params.has('civitai_model_id')).toBe(false);
+    expect(params.has('checkpoint_hash')).toBe(false);
+  });
+
   it('keeps the folder when the stored filter belongs to another page', async () => {
     sessionStore.set('vlm_model_id', '1234');
     sessionStore.set('vlm_model_name', 'A Checkpoint');
